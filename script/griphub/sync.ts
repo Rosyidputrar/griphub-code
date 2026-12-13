@@ -15,7 +15,7 @@ if (!KEY) throw new Error("GRIPHUB_API_KEY belum di-set")
 
 /** 1 kredit = Rp300; kurs USD hanya untuk kolom cost opencode (USD/juta token). */
 const IDR_PER_CREDIT = Number(process.env.GRIPHUB_IDR_PER_CREDIT ?? 300)
-const IDR_PER_USD = Number(process.env.GRIPHUB_IDR_PER_USD ?? 16_500)
+const IDR_PER_USD = Number(process.env.GRIPHUB_USD_IDR ?? 16_500)
 const usdPerMillion = (credits: number) => Number(((credits * IDR_PER_CREDIT) / IDR_PER_USD).toFixed(6))
 
 const headers = { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" }
@@ -82,10 +82,8 @@ for (const model of catalog.data) {
     cost: {
       input: usdPerMillion(rate.creditsPerMillion),
       output: usdPerMillion(rate.creditsPerMillion),
-      cache: {
-        read: usdPerMillion(rate.creditsPerMillion),
-        write: usdPerMillion(rate.creditsPerMillion),
-      },
+      // opencode tidak menagih cache lewat `cost`; ledger plugin GripHub yang menghitung tagihan riil.
+      cache: { read: 0, write: 0 },
     },
     capabilities: {
       tools,
@@ -100,7 +98,7 @@ for (const model of catalog.data) {
 }
 
 const provider = {
-  name: "GripHubRouter",
+  name: "GripHub",
   package: "@opencode/ai/providers/openai-compatible",
   env: ["GRIPHUB_API_KEY"],
   settings: { baseURL: `${BASE}/v1`, apiKey: "{env:GRIPHUB_API_KEY}" },
