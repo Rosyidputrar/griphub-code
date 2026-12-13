@@ -7,32 +7,45 @@ import { existsSync } from "fs"
 import { chmod, mkdir, rm, utimes } from "node:fs/promises"
 import path from "node:path"
 
+// The first bin key decides which command postinstall.mjs installs, so the primary command stays first.
+export function releaseBin(command: string, legacyCommand?: string) {
+  const file = `./bin/${command}.exe`
+  const bin: Record<string, string> = { [command]: file }
+  if (legacyCommand) bin[legacyCommand] = file
+  bin.griphub = file
+  return bin
+}
+
 // Packs the built CLI (dist/) into npm tarballs in dist/npm and standalone archives in dist/archives at
 // the repository root. The release workflow signs the macOS and Windows packages and archives afterwards.
-const dir = path.resolve(import.meta.dir, "..")
-const root = path.join(dir, "dist")
-process.chdir(dir)
-await mkdir(npmDir, { recursive: true })
-await mkdir(archiveDir, { recursive: true })
+if (import.meta.main) await main()
 
-await packDistribution({
-  root,
-  name: pkg.name,
-  command: "opencode",
-  legacyCommand: "opencode2",
-  binary: "opencode",
-  packagePrefix: "@opencode/cli-",
-  archive: (target) => target.startsWith("linux-"),
-})
-if (existsSync(path.join(root, "node"))) {
+async function main() {
+  const dir = path.resolve(import.meta.dir, "..")
+  const root = path.join(dir, "dist")
+  process.chdir(dir)
+  await mkdir(npmDir, { recursive: true })
+  await mkdir(archiveDir, { recursive: true })
+
   await packDistribution({
-    root: path.join(root, "node"),
-    name: "@opencode/cli-node",
-    command: "opencode2-node",
-    binary: "opencode2-node",
-    packagePrefix: "@opencode/cli-node-",
-    archive: () => true,
+    root,
+    name: pkg.name,
+    command: "opencode",
+    legacyCommand: "opencode2",
+    binary: "opencode",
+    packagePrefix: "@opencode/cli-",
+    archive: (target) => target.startsWith("linux-"),
   })
+  if (existsSync(path.join(root, "node"))) {
+    await packDistribution({
+      root: path.join(root, "node"),
+      name: "@opencode/cli-node",
+      command: "opencode2-node",
+      binary: "opencode2-node",
+      packagePrefix: "@opencode/cli-node-",
+      archive: () => true,
+    })
+  }
 }
 
 async function packDistribution(input: {
@@ -73,10 +86,7 @@ async function packDistribution(input: {
     JSON.stringify(
       {
         name: input.name,
-        bin: {
-          [input.command]: `./bin/${input.command}.exe`,
-          ...(input.legacyCommand ? { [input.legacyCommand]: `./bin/${input.command}.exe` } : {}),
-        },
+        bin: releaseBin(input.command, input.legacyCommand),
         ...(input.command !== input.binary ? { opencodeSourceBinary: input.binary } : {}),
         scripts: { postinstall: "node ./postinstall.mjs" },
         version,

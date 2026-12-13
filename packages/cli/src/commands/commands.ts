@@ -71,7 +71,7 @@ const LoginParams = {
 }
 
 const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME : "opencode", {
-  description: "OpenCode command line interface",
+  description: "griphub code command line interface",
   params: {
     ...ServerParams,
     ...PermissionParams,
