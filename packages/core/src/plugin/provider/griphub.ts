@@ -1,6 +1,6 @@
 import { define } from "@opencode/plugin/effect/plugin"
 import { Money } from "@opencode/schema/money"
-import { Effect, Option, Result, Schema } from "effect"
+import { Clock, Effect, Option, Result, Schema, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { App } from "../../app.js"
 import { Integration } from "../../integration.js"
@@ -10,6 +10,7 @@ import { Provider } from "../../provider.js"
 import { SharedCache } from "../../shared-cache.js"
 import { Variant } from "../../variant.js"
 import type { PluginInternal } from "../internal.js"
+import { GriphubBudget } from "./griphub-budget.js"
 import { ProviderRefresh } from "./refresh.js"
 
 const providerID = Provider.ID.make("griphub")
@@ -61,6 +62,13 @@ const StatusItem = Schema.Struct({
 })
 const decodeStatus = Schema.decodeUnknownOption(StatusItem)
 const Usage = Schema.Struct({
+  quota: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        remaining: Count,
+      }),
+    ),
+  ),
   pricing: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
@@ -72,6 +80,7 @@ const Usage = Schema.Struct({
 const Rate = Schema.Struct({
   target: Schema.NonEmptyString,
   creditsPerMillion: Count,
+  floorCredits: Count,
   stockStatus: Schema.optional(Schema.NullOr(Schema.String)),
 })
 const decodeRate = Schema.decodeUnknownOption(Rate)
@@ -87,6 +96,8 @@ type Discovered = {
   readonly image: boolean
   readonly enabled: boolean
   readonly cost: Model.Info["cost"][number] | undefined
+  readonly creditsPerMillion: number | undefined
+  readonly floorCredits: number | undefined
 }
 
 type Catalog = {
@@ -121,6 +132,76 @@ export const GriphubPlugin = define({
         : undefined
       return { connection, apiKey: credential?.type === "key" ? credential.key : process.env[keyEnv] }
     })
+
+    // Credit balance goes stale quickly, so it is cached briefly instead of fetched on every step. A failed read keeps
+    // the last known value, and an unknown value never blocks a request.
+    const quota = { remaining: undefined as number | undefined, at: 0 }
+    const readQuota = Effect.fnUntraced(function* () {
+      const now = yield* Clock.currentTimeMillis
+      if (quota.at !== 0 && now - quota.at < 30_000) return quota.remaining
+      const { apiKey } = yield* active()
+      if (!apiKey) return quota.remaining
+      // Back off to the next interval even when the portal is down.
+      quota.at = now
+      quota.remaining = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
+        Effect.map((usage) => usage.quota?.remaining ?? undefined),
+        Effect.timeout("4 seconds"),
+        Effect.orElseSucceed(() => quota.remaining),
+      )
+      return quota.remaining
+    })
+
+    yield* ctx.session.hook(
+      "http.request",
+      (event) =>
+        Effect.gen(function* () {
+          const remaining = yield* readQuota().pipe(Effect.orElseSucceed(() => undefined))
+          if (GriphubBudget.allows(remaining)) return
+          // A 402 is what opencode maps to a quota error, so a step fails as an exhausted balance rather than auth.
+          event.response = new Response(
+            JSON.stringify({ error: { message: "Saldo kredit GripHub tidak mencukupi untuk melanjutkan." } }),
+            { status: 402, headers: { "content-type": "application/json" } },
+          )
+        }),
+      { providerID },
+    )
+
+    // Each step's invoice, accumulated per Session for the lifetime of the plugin. OpenCode reports cache counters
+    // separately from input, and the portal bills input plus both cache counters plus output.
+    const ledger = GriphubBudget.createLedger()
+    const steps = new Map<string, Model.Ref>()
+    yield* ctx.event
+      .subscribe({
+        types: ["session.step.started", "session.step.ended", "session.step.failed", "session.deleted"],
+      })
+      .pipe(
+        Stream.runForEach((event) =>
+          Effect.sync(() => {
+            if (event.type === "session.deleted") {
+              ledger.delete(event.data.sessionID)
+              return
+            }
+            if (event.type === "session.step.started") {
+              if (event.data.model.providerID === providerID)
+                steps.set(event.data.assistantMessageID, event.data.model)
+              return
+            }
+            const model = steps.get(event.data.assistantMessageID)
+            steps.delete(event.data.assistantMessageID)
+            if (event.type !== "session.step.ended" || !model || model.providerID !== providerID) return
+            const rate = discovered.value?.models.find((item) => item.id === model.id)
+            const credits = GriphubBudget.cost(event.data.tokens, {
+              creditsPerMillion: rate?.creditsPerMillion,
+              floorCredits: rate?.floorCredits,
+            })
+            GriphubBudget.add(ledger, event.data.sessionID, credits)
+            // Keep the short-lived balance honest between portal reads.
+            if (quota.remaining !== undefined) quota.remaining = Math.max(0, quota.remaining - credits)
+          }),
+        ),
+        Effect.forkScoped({ startImmediately: true }),
+      )
 
     // The catalog has to be ready while the plugin activates: a cold client reads it immediately after. Fetch it here
     // with a tight budget rather than through SharedCache, whose retries can outlast that read.
@@ -290,6 +371,8 @@ function fetchModels(
           image,
           enabled: healthy,
           cost: image ? undefined : price(rate?.creditsPerMillion ?? item.pricing?.credits),
+          creditsPerMillion: rate?.creditsPerMillion ?? item.pricing?.credits ?? undefined,
+          floorCredits: rate?.floorCredits ?? undefined,
         },
       ]
     })
