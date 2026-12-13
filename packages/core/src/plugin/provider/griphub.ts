@@ -1,0 +1,316 @@
+import { define } from "@opencode/plugin/effect/plugin"
+import { Money } from "@opencode/schema/money"
+import { Effect, Option, Result, Schema } from "effect"
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { App } from "../../app.js"
+import { Integration } from "../../integration.js"
+import { IntegrationConnection } from "../../integration/connection.js"
+import { Model } from "../../model.js"
+import { Provider } from "../../provider.js"
+import { SharedCache } from "../../shared-cache.js"
+import { Variant } from "../../variant.js"
+import type { PluginInternal } from "../internal.js"
+import { ProviderRefresh } from "./refresh.js"
+
+const providerID = Provider.ID.make("griphub")
+const integrationID = Integration.ID.make("griphub")
+const modelPackage = "@opencode/ai/providers/openai-compatible"
+const cloud = "https://griphubrouter.web.id"
+const keyEnv = "GRIPHUB_API_KEY"
+// 1 credit is Rp300. OpenCode prices in USD per million tokens, so credits per million become USD per million.
+const defaultUSDIDR = 16_500
+const healthySuccessRate = 90
+
+const Count = Schema.optional(Schema.NullOr(Schema.Number))
+const Bool = Schema.optional(Schema.NullOr(Schema.Boolean))
+const Listed = Schema.Struct({
+  id: Schema.NonEmptyString,
+  name: Schema.optional(Schema.NullOr(Schema.String)),
+  capabilities: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        tools: Bool,
+        vision: Bool,
+        reasoning: Bool,
+        imageOutput: Bool,
+        contextWindow: Count,
+        maxOutput: Count,
+      }),
+    ),
+  ),
+  context_length: Count,
+  max_completion_tokens: Count,
+  pricing: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        unit: Schema.optional(Schema.NullOr(Schema.String)),
+        credits: Count,
+      }),
+    ),
+  ),
+})
+const decodeListed = Schema.decodeUnknownOption(Listed)
+const List = Schema.Struct({ data: Schema.Array(Schema.Unknown) })
+const Status = Schema.Struct({ models: Schema.Array(Schema.Unknown) })
+const StatusItem = Schema.Struct({
+  model: Schema.NonEmptyString,
+  name: Schema.optional(Schema.NullOr(Schema.String)),
+  state: Schema.optional(Schema.NullOr(Schema.String)),
+  successRate: Count,
+  recentSuccessRate: Count,
+})
+const decodeStatus = Schema.decodeUnknownOption(StatusItem)
+const Usage = Schema.Struct({
+  pricing: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        rates: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
+      }),
+    ),
+  ),
+})
+const Rate = Schema.Struct({
+  target: Schema.NonEmptyString,
+  creditsPerMillion: Count,
+  stockStatus: Schema.optional(Schema.NullOr(Schema.String)),
+})
+const decodeRate = Schema.decodeUnknownOption(Rate)
+
+type Discovered = {
+  readonly id: string
+  readonly name: string
+  readonly context: number | undefined
+  readonly output: number | undefined
+  readonly tools: boolean
+  readonly vision: boolean
+  readonly reasoning: boolean
+  readonly image: boolean
+  readonly enabled: boolean
+  readonly cost: Model.Info["cost"][number] | undefined
+}
+
+type Catalog = {
+  readonly key: string
+  readonly baseURL: string
+  readonly models: readonly Discovered[]
+}
+
+export const GriphubPlugin = define({
+  id: "opencode.provider.griphub",
+  effect: Effect.fn(function* (ctx) {
+    const cache = yield* SharedCache.Service
+    const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+
+    // A key can also be saved through /connect; the env method keeps a plain environment setup working.
+    yield* ctx.integration.transform((editor) => {
+      editor.update(integrationID, (integration) => {
+        integration.name = "GripHub"
+      })
+      editor.method.update({
+        integrationID,
+        method: { type: "key", label: "GripHub API key" },
+      })
+      editor.method.update({ integrationID, method: { type: "env", names: [keyEnv] } })
+    })
+
+    const discovered = { value: undefined as Catalog | undefined }
+    const active = Effect.fnUntraced(function* () {
+      const connection = yield* ctx.integration.connection.active(integrationID)
+      const credential = connection
+        ? yield* ctx.integration.connection.resolve(connection).pipe(Effect.orElseSucceed(() => undefined))
+        : undefined
+      return { connection, apiKey: credential?.type === "key" ? credential.key : process.env[keyEnv] }
+    })
+
+    // The catalog has to be ready while the plugin activates: a cold client reads it immediately after. Fetch it here
+    // with a tight budget rather than through SharedCache, whose retries can outlast that read.
+    const initial = yield* Effect.gen(function* () {
+      const { connection, apiKey } = yield* active()
+      if (!apiKey) return undefined
+      const models = yield* fetchModels(http, cloud, apiKey, ctx.app, false).pipe(
+        Effect.orElseSucceed(() => undefined),
+      )
+      if (!models) return undefined
+      return { key: `griphub:${IntegrationConnection.key(connection) ?? "settings"}:cold`, baseURL: `${cloud}/v1`, models }
+    })
+    discovered.value = initial
+
+    // ProviderRefresh's own warm-up returns the seed above; its interval refresh then reads fresh prices and stock.
+    const skipWarmup = { pending: true }
+    const load = Effect.fn("GriphubPlugin.load")(function* (
+      current: Catalog | undefined,
+      options: ProviderRefresh.Options,
+    ) {
+      const connection = yield* ctx.integration.connection.active(integrationID)
+      if (skipWarmup.pending) {
+        skipWarmup.pending = false
+        return { connection, value: current, poll: true }
+      }
+      const { apiKey } = yield* active()
+      if (!apiKey) return { connection, value: undefined, poll: false }
+      const key = `griphub:${IntegrationConnection.key(connection) ?? "settings"}:${SharedCache.fingerprint(apiKey)}:${cloud}`
+      const previous = current?.key === key ? current : undefined
+      const models = yield* cache
+        .get({ key, ...options, load: fetchModels(http, cloud, apiKey, ctx.app, true) })
+        .pipe(Effect.orElseSucceed(() => previous?.models))
+      if (!models) return { connection, value: previous, poll: true }
+      const value = { key, baseURL: `${cloud}/v1`, models }
+      discovered.value = value
+      return { connection, value, poll: true }
+    })
+
+    yield* ProviderRefresh.start({
+      integrationID,
+      initial: discovered.value,
+      active: ctx.integration.connection.active(integrationID),
+      reload: ctx.provider.reload(),
+      load,
+    })
+
+    yield* ctx.provider.transform((editor) => {
+      const state = discovered.value
+      if (!state || state.models.length === 0) return
+      editor.update(providerID, (provider) => {
+        provider.name = "GripHub"
+        provider.integrationID = integrationID
+        provider.package = modelPackage
+        // Discovery succeeded, so the provider works without a stored key too, as with a key in its environment.
+        provider.activation = "enabled"
+        provider.settings = { ...provider.settings, baseURL: state.baseURL, provider: providerID }
+      })
+      for (const item of state.models) {
+        editor.models.update(providerID, item.id, (model) => {
+          model.modelID = Model.ID.make(item.id)
+          model.name = item.name
+          model.status = "active"
+          model.enabled = item.enabled
+          if (item.image) model.type = "image"
+          model.capabilities = {
+            tools: item.tools,
+            input: ["text", ...(item.vision ? ["image"] : [])],
+            output: [item.image ? "image" : "text"],
+          }
+          if (item.context) model.limit.context = item.context
+          if (item.output) model.limit.output = item.output
+          if (item.cost) model.cost = [item.cost]
+          if (item.reasoning)
+            model.variants = [
+              ...Variant.resolve(
+                { ...model, package: modelPackage },
+                Variant.supports({ supported: true, effort: ["low", "auto", "high"] }),
+              ),
+            ]
+        })
+      }
+    })
+  }),
+} satisfies PluginInternal.InternalPlugin)
+
+function get(http: HttpClient.HttpClient, url: string, apiKey: string, app: App.Info) {
+  return http.execute(
+    HttpClientRequest.get(url).pipe(
+      HttpClientRequest.acceptJson,
+      HttpClientRequest.bearerToken(apiKey),
+      HttpClientRequest.setHeader("User-Agent", App.useragent(app)),
+    ),
+  )
+}
+
+// The health and price endpoints are best effort: a 401/500 there leaves every model listed, while only a failure of
+// the model list itself keeps the previous catalog. SharedCache holds that catalog until the next successful load.
+function fetchModels(
+  http: HttpClient.HttpClient,
+  root: string,
+  apiKey: string,
+  app: App.Info,
+  withUsage: boolean,
+) {
+  return Effect.gen(function* () {
+    const [listed, status, usage] = yield* Effect.all(
+      [
+        get(http, `${root}/v1/models`, apiKey, app).pipe(
+          Effect.flatMap(HttpClientResponse.schemaBodyJson(List)),
+          Effect.map((response) => response.data),
+          Effect.timeout("3 seconds"),
+          // A slow or failing catalog still leaves the model names the status endpoint reports, so the provider is not
+          // blank on a cold or degraded portal.
+          Effect.result,
+        ),
+        get(http, `${root}/api/portal/model-status?window=24h`, apiKey, app).pipe(
+          Effect.flatMap(HttpClientResponse.schemaBodyJson(Status)),
+          Effect.timeout("2 seconds"),
+          Effect.orElseSucceed(() => ({ models: [] as readonly unknown[] })),
+        ),
+        withUsage
+          ? get(http, `${root}/api/user-usage`, apiKey, app).pipe(
+              Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
+              Effect.timeout("4 seconds"),
+              Effect.orElseSucceed(() => ({} as typeof Usage.Type)),
+            )
+          : Effect.succeed({} as typeof Usage.Type),
+      ],
+      { concurrency: "unbounded" },
+    )
+    const health = new Map(
+      status.models.flatMap((raw) => {
+        const item = Option.getOrUndefined(decodeStatus(raw))
+        return item ? [[item.model, item] as const] : []
+      }),
+    )
+    const rates = new Map(
+      (usage.pricing?.rates ?? []).flatMap((raw) => {
+        const item = Option.getOrUndefined(decodeRate(raw))
+        return item ? [[item.target, item] as const] : []
+      }),
+    )
+    const items: readonly (typeof Listed.Type)[] = Result.isSuccess(listed)
+      ? listed.success.flatMap((raw) => Option.toArray(decodeListed(raw)))
+      : status.models.flatMap((raw) => {
+          const item = Option.getOrUndefined(decodeStatus(raw))
+          return item ? [{ id: item.model, name: item.name ?? item.model }] : []
+        })
+    return items.flatMap((item): readonly Discovered[] => {
+      const capabilities = item.capabilities ?? {}
+      const rate = rates.get(item.id)
+      const image = capabilities.imageOutput === true || item.pricing?.unit === "credits_per_image"
+      const state = health.get(item.id)
+      const success = state?.recentSuccessRate ?? state?.successRate
+      const healthy =
+        (state === undefined || (state.state === "up" && (success ?? 0) >= healthySuccessRate)) &&
+        (rate === undefined || rate.stockStatus === "available")
+      return [
+        {
+          id: item.id,
+          name: item.name ?? item.id,
+          context: capabilities.contextWindow ?? item.context_length ?? undefined,
+          output: capabilities.maxOutput ?? item.max_completion_tokens ?? undefined,
+          tools: capabilities.tools !== false,
+          vision: capabilities.vision === true,
+          reasoning: capabilities.reasoning === true,
+          image,
+          enabled: healthy,
+          cost: image ? undefined : price(rate?.creditsPerMillion ?? item.pricing?.credits),
+        },
+      ]
+    })
+  })
+}
+
+function usdIDR() {
+  const value = Number(process.env.GRIPHUB_USD_IDR)
+  return Number.isFinite(value) && value > 0 ? value : defaultUSDIDR
+}
+
+// One credits-per-million rate as an estimated USD-per-million price. Rounding drops the float noise of the conversion.
+function price(credits: number | null | undefined): Model.Info["cost"][number] | undefined {
+  if (typeof credits !== "number" || credits < 0) return undefined
+  const usd = Math.round((credits * 300 * 1e6) / usdIDR()) / 1e6
+  return {
+    input: Money.USDPerMillionTokens.make(usd),
+    output: Money.USDPerMillionTokens.make(usd),
+    cache: {
+      read: Money.USDPerMillionTokens.zero,
+      write: Money.USDPerMillionTokens.zero,
+    },
+  }
+}
