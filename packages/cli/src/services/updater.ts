@@ -70,6 +70,15 @@ const wingetArgs = [
   "--disable-interactivity",
 ]
 
+function updatesUnavailable() {
+  return new UpgradeError({
+    title: "Updates are not available for griphub code",
+    detail:
+      "This build has no update feed configured, so it does not contact the OpenCode update service or run its installer.",
+    retry: "Reinstall griphub code from the source that provided this build.",
+  })
+}
+
 function conciseDetail(input: string) {
   const lines = stripVTControlCharacters(input)
     .trim()
@@ -149,7 +158,8 @@ const make = Effect.gen(function* () {
   const installedVersion = yield* Ref.make(OPENCODE_VERSION)
   // Griphub builds ship without an update feed, so automatic updates stay opt-in. Setting
   // GRIPHUB_UPDATE_FEED to the update API base URL opts in; otherwise no request leaves the process.
-  const updateFeed = process.env.GRIPHUB_UPDATE_FEED?.trim().replace(/\/+$/, "")
+  // An empty or whitespace-only value is unconfigured, not a base URL, so normalize it to undefined.
+  const updateFeed = process.env.GRIPHUB_UPDATE_FEED?.trim().replace(/\/+$/, "") || undefined
   const channel = OPENCODE_CHANNEL.replace(/[^a-zA-Z0-9._-]/g, "-")
   const executable = yield* fs.realPath(process.execPath).pipe(Effect.orElseSucceed(() => process.execPath))
   const installedPackage = yield* Effect.gen(function* () {
@@ -316,6 +326,9 @@ const make = Effect.gen(function* () {
   }
 
   const release = Effect.fnUntraced(function* (method?: Method) {
+    // Fail closed before any network request when no feed is configured.
+    if (!updateFeed) return yield* Effect.fail(updatesUnavailable())
+    const feed = updateFeed
     const distribution = method === "brew" ? "homebrew" : "npm"
     // Homebrew Core builds its formula on its own schedule, so the tap release does not describe it.
     const core = method === "brew" && installedFormula === "opencode"
@@ -324,7 +337,7 @@ const make = Effect.gen(function* () {
         fetch(
           core
             ? "https://formulae.brew.sh/api/formula/opencode.json"
-            : `${updateFeed ?? "https://opencode.ai/update"}/api/${encodeURIComponent(channel)}/${encodeURIComponent(OPENCODE_ARTIFACT)}/${distribution}?current=${encodeURIComponent(OPENCODE_VERSION)}`,
+            : `${feed}/api/${encodeURIComponent(channel)}/${encodeURIComponent(OPENCODE_ARTIFACT)}/${distribution}?current=${encodeURIComponent(OPENCODE_VERSION)}`,
           {
             signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
           },
@@ -402,11 +415,13 @@ const make = Effect.gen(function* () {
   })
 
   const latest = (selected?: Method) =>
-    (selected ? Effect.succeed(selected) : method()).pipe(
-      Effect.flatMap((method) =>
-        method === "winget" ? wingetVersion() : release(method).pipe(Effect.map((data) => data.version)),
-      ),
-    )
+    updateFeed
+      ? (selected ? Effect.succeed(selected) : method()).pipe(
+          Effect.flatMap((method) =>
+            method === "winget" ? wingetVersion() : release(method).pipe(Effect.map((data) => data.version)),
+          ),
+        )
+      : Effect.fail(updatesUnavailable())
 
   const managedError = (owner: { name: string; command: string }, target: string) =>
     new UpgradeError({
@@ -419,6 +434,7 @@ const make = Effect.gen(function* () {
   const managedMessage = (error: UpgradeError) => `${error.title}. Update it with ${error.command}`
 
   const managed = Effect.fnUntraced(function* (input?: string) {
+    if (!updateFeed) return yield* Effect.fail(updatesUnavailable())
     if (!installedOwner) return
     if (input !== undefined && !parseReleaseVersion(input))
       return yield* Effect.fail(new Error(`Invalid version: ${input}`))
@@ -485,6 +501,8 @@ const make = Effect.gen(function* () {
 
   const upgrade = Effect.fnUntraced(function* (method: Method, input: string) {
     if (!parseReleaseVersion(input)) return yield* Effect.fail(new Error(`Invalid version: ${input}`))
+    // Explicit upgrades are also offline without a feed: never run the package manager or installer.
+    if (!updateFeed) return yield* Effect.fail(updatesUnavailable())
     const version = input.trim().replace(/^v/, "")
     const packageName =
       method === "winget"
@@ -643,6 +661,10 @@ const make = Effect.gen(function* () {
   })
 
   const install = Effect.fnUntraced(function* (version: string) {
+    if (!updateFeed) {
+      yield* Effect.logWarning("update skipped: update feed not configured")
+      return false
+    }
     const detected = yield* method()
     if (!detected) {
       yield* Effect.logWarning("update skipped: installation method not found")
@@ -656,6 +678,7 @@ const make = Effect.gen(function* () {
   })
 
   const apply = Effect.fn("cli.updater.apply")(function* (version: string) {
+    if (!updateFeed) return yield* Effect.fail(updatesUnavailable())
     if (yield* install(version)) return
     const error = yield* managed(version)
     return yield* Effect.fail(

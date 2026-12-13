@@ -1,7 +1,15 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
+import { NodeServices } from "@effect/platform-node"
+import { EffectFlock } from "@opencode/util/effect-flock"
+import { LayerNode } from "@opencode/util/effect/layer-node"
+import { Global } from "@opencode/util/global"
+import { AppProcess } from "@opencode/util/process"
+import { Effect, FileSystem, Layer, Stream } from "effect"
+import { ChildProcessSpawner } from "effect/process"
 import { mkdtemp, rm } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { Updater } from "../src/services/updater"
 import { renderHelp } from "./fixture/help"
 
 describe.concurrent("upgrade command", () => {
@@ -110,6 +118,98 @@ describe.concurrent("automatic update checks", () => {
     ])
   }, 30_000)
 })
+
+describe("updater service without an update feed", () => {
+  test("latest and apply fail closed without fetching or spawning", async () => {
+    const result = await realUpdater(undefined, (updater) =>
+      Effect.all([updater.latest().pipe(Effect.flip), updater.apply("9.9.9").pipe(Effect.flip)], {
+        concurrency: 1,
+      }),
+    )
+    expect(result.value.map((error) => error.message)).toEqual([
+      "This build has no update feed configured, so it does not contact the OpenCode update service or run its installer.",
+      "This build has no update feed configured, so it does not contact the OpenCode update service or run its installer.",
+    ])
+    expect(result.fetchCalls).toBe(0)
+    expect(result.spawnCalls).toBe(0)
+    expect(result.commands).toEqual([])
+  }, 30_000)
+
+  test("a whitespace-only feed is treated as unconfigured", async () => {
+    const result = await realUpdater("   ", (updater) => updater.latest().pipe(Effect.flip))
+    expect(result.value.message).toContain("no update feed configured")
+    expect(result.fetchCalls).toBe(0)
+    expect(result.spawnCalls).toBe(0)
+    expect(result.commands).toEqual([])
+  }, 30_000)
+})
+
+async function realUpdater<T>(
+  feed: string | undefined,
+  body: (updater: Updater.Interface) => Effect.Effect<T, unknown>,
+) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "opencode-updater-real-"))
+  const saved = process.env.GRIPHUB_UPDATE_FEED
+  if (feed === undefined) delete process.env.GRIPHUB_UPDATE_FEED
+  else process.env.GRIPHUB_UPDATE_FEED = feed
+  const fetchSpy = spyOn(globalThis, "fetch")
+  const spawnSpy = spyOn(Bun, "spawn")
+  const commands: string[][] = []
+  try {
+    const global = Global.make({
+      home: path.join(root, "home"),
+      data: path.join(root, "data"),
+      cache: path.join(root, "cache"),
+      config: path.join(root, "config"),
+      state: path.join(root, "state"),
+      tmp: path.join(root, "tmp"),
+      bin: path.join(root, "bin"),
+      log: path.join(root, "log"),
+      repos: path.join(root, "repos"),
+    })
+    const value = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        yield* fs.makeDirectory(global.home, { recursive: true })
+        const updater = yield* Updater.Service.pipe(
+          Effect.provide(Updater.layer),
+          Effect.provideService(Global.Service, global),
+          Effect.provideService(
+            AppProcess.Service,
+            AppProcess.Service.of({
+              ...spawner,
+              run: (command) =>
+                Effect.suspend(() => {
+                  commands.push(
+                    command._tag === "StandardCommand" ? [command.command, ...command.args.map(String)] : [command._tag],
+                  )
+                  return Effect.fail(new AppProcess.AppProcessError({ command: command._tag }))
+                }),
+              runStream: () => Stream.die("Unexpected streaming command"),
+            }),
+          ),
+        )
+        return yield* body(updater)
+      }).pipe(
+        Effect.provide(
+          LayerNode.compile(LayerNode.group([Global.node, AppProcess.node, EffectFlock.node]), {
+            replacements: [Global.node.replace(Layer.succeed(Global.Service, global))],
+          }),
+        ),
+        Effect.provide(NodeServices.layer),
+        Effect.scoped,
+      ),
+    )
+    return { value, fetchCalls: fetchSpy.mock.calls.length, spawnCalls: spawnSpy.mock.calls.length, commands }
+  } finally {
+    fetchSpy.mockRestore()
+    spawnSpy.mockRestore()
+    if (saved === undefined) delete process.env.GRIPHUB_UPDATE_FEED
+    else process.env.GRIPHUB_UPDATE_FEED = saved
+    await rm(root, { recursive: true, force: true })
+  }
+}
 
 async function cli(args: string[], env: Record<string, string> = {}, entry = "fixture/upgrade.ts") {
   const root = await mkdtemp(path.join(os.tmpdir(), "opencode-upgrade-"))

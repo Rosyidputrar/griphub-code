@@ -3,13 +3,25 @@ import { EffectFlock } from "@opencode/util/effect-flock"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
 import { AppProcess } from "@opencode/util/process"
-import { expect, spyOn, test } from "bun:test"
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test"
 import { Effect, FileSystem, Layer, PlatformError, Stream } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { Updater } from "../src/services/updater"
 import { testEffect } from "../../core/test/lib/effect"
+
+// Updates are fail-closed unless a feed is configured, and these tests cover the feed-enabled paths.
+// Keep the opt-in scoped to this file: the test runner uses --no-isolate, so module scope would leak.
+let previousUpdateFeed: string | undefined
+beforeAll(() => {
+  previousUpdateFeed = process.env.GRIPHUB_UPDATE_FEED
+  process.env.GRIPHUB_UPDATE_FEED = "https://opencode.ai/update"
+})
+afterAll(() => {
+  if (previousUpdateFeed === undefined) delete process.env.GRIPHUB_UPDATE_FEED
+  else process.env.GRIPHUB_UPDATE_FEED = previousUpdateFeed
+})
 
 const it = testEffect(NodeServices.layer)
 
