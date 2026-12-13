@@ -317,11 +317,12 @@ export const RASTER_SWEEP_INTERVAL_MS = 50
 
 export type RasterLayout = "wordmark" | "mark" | "text"
 
-// The wordmark needs room for its 7 rows plus the prompt area; the mark fits anywhere a 12-row
-// terminal can show it. Anything shorter, or narrower than the mark, falls back to the plain name.
+// The wordmark needs room for its 7 rows plus the prompt area. The mark is 12 rows tall and the
+// layout also renders the 1-row name label beneath it, so it needs 13 rows to fit without clipping.
+// Anything shorter, or narrower than the mark, falls back to the plain name.
 export function rasterLayout(width: number, height: number): RasterLayout {
   if (width >= 64 && height >= 20) return "wordmark"
-  if (width >= 40 && height >= 12) return "mark"
+  if (width >= 40 && height >= 13) return "mark"
   return "text"
 }
 

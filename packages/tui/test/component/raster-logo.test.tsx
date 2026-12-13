@@ -77,6 +77,10 @@ test("runs group adjacent cells into fewer spans", () => {
 })
 
 test("breakpoints choose wordmark, mark, then plain text", async () => {
+  expect(rasterLayout(64, 20)).toBe("wordmark")
+  expect(rasterLayout(50, 13)).toBe("mark")
+  expect(rasterLayout(50, 12)).toBe("text")
+  expect(rasterLayout(39, 24)).toBe("text")
   expect(rasterLayout(80, 24)).toBe("wordmark")
   expect(rasterLayout(50, 24)).toBe("mark")
   expect(rasterLayout(30, 24)).toBe("text")
