@@ -11,6 +11,7 @@ import { SharedCache } from "../../shared-cache.js"
 import { Variant } from "../../variant.js"
 import type { PluginInternal } from "../internal.js"
 import { GriphubBudget } from "./griphub-budget.js"
+import { GriphubChain } from "./griphub-chain.js"
 import { ProviderRefresh } from "./refresh.js"
 
 const providerID = Provider.ID.make("griphub")
@@ -163,6 +164,21 @@ export const GriphubPlugin = define({
             JSON.stringify({ error: { message: "Saldo kredit GripHub tidak mencukupi untuk melanjutkan." } }),
             { status: 402, headers: { "content-type": "application/json" } },
           )
+        }),
+      { providerID },
+    )
+
+    // A model the catalog reports as down is replaced with the first healthy fallback, keeping the request on GripHub.
+    // Unknown health fails open: an incomplete catalog always leaves the selection alone.
+    yield* ctx.session.hook(
+      "experimental.model.resolve",
+      (evt) =>
+        Effect.sync(() => {
+          const state = discovered.value
+          if (!state) return
+          const next = GriphubChain.resolve(evt.model.id, evt.kind, state.models)
+          if (next === evt.model.id) return
+          evt.model = Model.Ref.make({ ...evt.model, id: Model.ID.make(next) })
         }),
       { providerID },
     )
