@@ -7,12 +7,12 @@ export const primary = ["glm-5.4", "kimi-k3", "glm-5.3", "glm-5.2", "qwen-4-max"
 export const fast = ["deepseek-v4.1-flash", "glm-5.3-flashx", "glm-5.3-flash"] as const
 
 /** Small jobs keep their model: rerouting them can cost more than the job itself. */
-const utilityKinds = new Set(["title", "summary", "compaction"])
+const utilityKinds = new Set(["title", "compaction", "generate"])
 
-/** The catalog fields the chain reads. A missing `enabled` means the plugin has no health answer. */
+/** The catalog fields the chain reads. A missing `healthy` means the plugin has no health answer. */
 export type Health = {
   readonly id: string
-  readonly enabled?: boolean
+  readonly healthy?: boolean
 }
 
 /** The requested model followed by the fallback chain, without duplicates. */
@@ -27,6 +27,6 @@ export function chain(requested: string) {
  */
 export function resolve(requested: string, kind: string, models: readonly Health[]) {
   if (utilityKinds.has(kind)) return requested
-  if (models.find((model) => model.id === requested)?.enabled !== false) return requested
-  return chain(requested).find((id) => models.some((model) => model.id === id && model.enabled === true)) ?? requested
+  if (models.find((model) => model.id === requested)?.healthy !== false) return requested
+  return chain(requested).find((id) => models.some((model) => model.id === id && model.healthy === true)) ?? requested
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { GriphubChain } from "@opencode/core/plugin/provider/griphub-chain"
 
-const model = (id: string, enabled?: boolean) => ({ id, enabled })
+const model = (id: string, healthy?: boolean) => ({ id, healthy })
 
 describe("griphub model chain", () => {
   test("keeps a healthy model", () => {
@@ -37,6 +37,12 @@ describe("griphub model chain", () => {
   test("does not reroute utility requests", () => {
     expect(
       GriphubChain.resolve("glm-5.4", "title", [model("glm-5.4", false), model("glm-5.3", true)]),
+    ).toBe("glm-5.4")
+    expect(
+      GriphubChain.resolve("glm-5.4", "compaction", [model("glm-5.4", false), model("glm-5.3", true)]),
+    ).toBe("glm-5.4")
+    expect(
+      GriphubChain.resolve("glm-5.4", "generate", [model("glm-5.4", false), model("glm-5.3", true)]),
     ).toBe("glm-5.4")
   })
 

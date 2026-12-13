@@ -1,6 +1,6 @@
 import { define } from "@opencode/plugin/effect/plugin"
 import { Money } from "@opencode/schema/money"
-import { Clock, Effect, Option, Result, Schema, Stream } from "effect"
+import { Clock, Duration, Effect, Option, Result, Schema, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { App } from "../../app.js"
 import { Integration } from "../../integration.js"
@@ -95,7 +95,7 @@ type Discovered = {
   readonly vision: boolean
   readonly reasoning: boolean
   readonly image: boolean
-  readonly enabled: boolean
+  readonly healthy: boolean
   readonly cost: Model.Info["cost"][number] | undefined
   readonly creditsPerMillion: number | undefined
   readonly floorCredits: number | undefined
@@ -133,6 +133,13 @@ export const GriphubPlugin = define({
         : undefined
       return { connection, apiKey: credential?.type === "key" ? credential.key : process.env[keyEnv] }
     })
+    // The cold seed, the background enrichment, and the interval refresh must agree on this key so a loaded catalog
+    // is recognized as the same source instead of being discarded as a previous account.
+    const catalogKey = (
+      connection: Parameters<typeof IntegrationConnection.key>[0],
+      apiKey: string,
+    ) =>
+      `griphub:${IntegrationConnection.key(connection) ?? "settings"}:${SharedCache.fingerprint(apiKey)}:${cloud}`
 
     // Credit balance goes stale quickly, so it is cached briefly instead of fetched on every step. A failed read keeps
     // the last known value, and an unknown value never blocks a request.
@@ -178,15 +185,16 @@ export const GriphubPlugin = define({
           if (!state) return
           const next = GriphubChain.resolve(evt.model.id, evt.kind, state.models)
           if (next === evt.model.id) return
-          evt.model = Model.Ref.make({ ...evt.model, id: Model.ID.make(next) })
+          // Drop the variant: the fallback model may not support the source model's effort or speed.
+          evt.model = Model.Ref.make({ providerID: evt.model.providerID, id: Model.ID.make(next) })
         }),
       { providerID },
     )
 
-    // Each step's invoice, accumulated per Session for the lifetime of the plugin. OpenCode reports cache counters
-    // separately from input, and the portal bills input plus both cache counters plus output.
+    // Each step's invoice, accumulated per Session for the lifetime of the plugin. OpenCode reports reasoning and the
+    // cache counters separately from input/output, while the portal bills all of them.
     const ledger = GriphubBudget.createLedger()
-    const steps = new Map<string, Model.Ref>()
+    const steps = new Map<string, { readonly sessionID: string; readonly model: Model.Ref }>()
     yield* ctx.event
       .subscribe({
         types: ["session.step.started", "session.step.ended", "session.step.failed", "session.deleted"],
@@ -196,22 +204,31 @@ export const GriphubPlugin = define({
           Effect.sync(() => {
             if (event.type === "session.deleted") {
               ledger.delete(event.data.sessionID)
+              for (const [id, step] of steps) {
+                if (step.sessionID === event.data.sessionID) steps.delete(id)
+              }
               return
             }
             if (event.type === "session.step.started") {
               if (event.data.model.providerID === providerID)
-                steps.set(event.data.assistantMessageID, event.data.model)
+                steps.set(event.data.assistantMessageID, {
+                  sessionID: event.data.sessionID,
+                  model: event.data.model,
+                })
               return
             }
-            const model = steps.get(event.data.assistantMessageID)
+            const step = steps.get(event.data.assistantMessageID)
             steps.delete(event.data.assistantMessageID)
-            if (event.type !== "session.step.ended" || !model || model.providerID !== providerID) return
-            const rate = discovered.value?.models.find((item) => item.id === model.id)
-            const credits = GriphubBudget.cost(event.data.tokens, {
+            if (!step || step.model.providerID !== providerID) return
+            // A failed step is still billed when the provider reported the tokens it consumed.
+            const tokens = event.data.tokens
+            if (!tokens) return
+            const rate = discovered.value?.models.find((item) => item.id === step.model.id)
+            const credits = GriphubBudget.cost(tokens, {
               creditsPerMillion: rate?.creditsPerMillion,
               floorCredits: rate?.floorCredits,
             })
-            GriphubBudget.add(ledger, event.data.sessionID, credits)
+            GriphubBudget.add(ledger, step.sessionID, credits)
             // Keep the short-lived balance honest between portal reads.
             if (quota.remaining !== undefined) quota.remaining = Math.max(0, quota.remaining - credits)
           }),
@@ -224,11 +241,14 @@ export const GriphubPlugin = define({
     const initial = yield* Effect.gen(function* () {
       const { connection, apiKey } = yield* active()
       if (!apiKey) return undefined
-      const models = yield* fetchModels(http, cloud, apiKey, ctx.app, false).pipe(
+      // Only /v1/models and model-status block activation. /api/user-usage is the slowest endpoint (seconds), so it is
+      // left to the periodic ProviderRefresh background; until then prices fall back to the credits in /v1/models and
+      // unknown stock fails open as healthy.
+      const models = yield* fetchModels(http, cloud, apiKey, ctx.app, undefined).pipe(
         Effect.orElseSucceed(() => undefined),
       )
       if (!models) return undefined
-      return { key: `griphub:${IntegrationConnection.key(connection) ?? "settings"}:cold`, baseURL: `${cloud}/v1`, models }
+      return { key: catalogKey(connection, apiKey), baseURL: `${cloud}/v1`, models }
     })
     discovered.value = initial
 
@@ -244,11 +264,14 @@ export const GriphubPlugin = define({
         return { connection, value: current, poll: true }
       }
       const { apiKey } = yield* active()
-      if (!apiKey) return { connection, value: undefined, poll: false }
-      const key = `griphub:${IntegrationConnection.key(connection) ?? "settings"}:${SharedCache.fingerprint(apiKey)}:${cloud}`
+      if (!apiKey) {
+        discovered.value = undefined
+        return { connection, value: undefined, poll: false }
+      }
+      const key = catalogKey(connection, apiKey)
       const previous = current?.key === key ? current : undefined
       const models = yield* cache
-        .get({ key, ...options, load: fetchModels(http, cloud, apiKey, ctx.app, true) })
+        .get({ key, ...options, load: fetchModels(http, cloud, apiKey, ctx.app, "4 seconds") })
         .pipe(Effect.orElseSucceed(() => previous?.models))
       if (!models) return { connection, value: previous, poll: true }
       const value = { key, baseURL: `${cloud}/v1`, models }
@@ -280,7 +303,9 @@ export const GriphubPlugin = define({
           model.modelID = Model.ID.make(item.id)
           model.name = item.name
           model.status = "active"
-          model.enabled = item.enabled
+          // Always keep catalog models enabled: availability filtering would hide an unhealthy model before the
+          // resolve hook can reroute it, so health is carried separately and only the chain reads it.
+          model.enabled = true
           if (item.image) model.type = "image"
           model.capabilities = {
             tools: item.tools,
@@ -320,7 +345,7 @@ function fetchModels(
   root: string,
   apiKey: string,
   app: App.Info,
-  withUsage: boolean,
+  usageTimeout: Duration.Input | undefined,
 ) {
   return Effect.gen(function* () {
     const [listed, status, usage] = yield* Effect.all(
@@ -328,7 +353,7 @@ function fetchModels(
         get(http, `${root}/v1/models`, apiKey, app).pipe(
           Effect.flatMap(HttpClientResponse.schemaBodyJson(List)),
           Effect.map((response) => response.data),
-          Effect.timeout("3 seconds"),
+          Effect.timeout("2 seconds"),
           // A slow or failing catalog still leaves the model names the status endpoint reports, so the provider is not
           // blank on a cold or degraded portal.
           Effect.result,
@@ -338,13 +363,13 @@ function fetchModels(
           Effect.timeout("2 seconds"),
           Effect.orElseSucceed(() => ({ models: [] as readonly unknown[] })),
         ),
-        withUsage
-          ? get(http, `${root}/api/user-usage`, apiKey, app).pipe(
+        usageTimeout === undefined
+          ? Effect.succeed({} as typeof Usage.Type)
+          : get(http, `${root}/api/user-usage`, apiKey, app).pipe(
               Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
-              Effect.timeout("4 seconds"),
+              Effect.timeout(usageTimeout),
               Effect.orElseSucceed(() => ({} as typeof Usage.Type)),
-            )
-          : Effect.succeed({} as typeof Usage.Type),
+            ),
       ],
       { concurrency: "unbounded" },
     )
@@ -385,7 +410,7 @@ function fetchModels(
           vision: capabilities.vision === true,
           reasoning: capabilities.reasoning === true,
           image,
-          enabled: healthy,
+          healthy,
           cost: image ? undefined : price(rate?.creditsPerMillion ?? item.pricing?.credits),
           creditsPerMillion: rate?.creditsPerMillion ?? item.pricing?.credits ?? undefined,
           floorCredits: rate?.floorCredits ?? undefined,

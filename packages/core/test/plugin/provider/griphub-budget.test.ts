@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test"
 import { allows, cost } from "@opencode/core/plugin/provider/griphub-budget"
 
-const tokens = (input: number, output: number, read = 0, write = 0) => ({
+const tokens = (input: number, output: number, read = 0, write = 0, reasoning = 0) => ({
   input,
   output,
+  reasoning,
   cache: { read, write },
 })
 
-const rate = (creditsPerMillion: number, floorCredits: number) => ({ creditsPerMillion, floorCredits })
+const rate = (creditsPerMillion: number | undefined, floorCredits: number | undefined) => ({
+  creditsPerMillion,
+  floorCredits,
+})
 
 describe("griphub budget", () => {
   test("charges the floor for a small glm-5.4 request", () => {
@@ -27,6 +31,18 @@ describe("griphub budget", () => {
     expect(cost(tokens(200_000, 10_000), rate(4, 0))).toBe(0.84)
   })
 
+  test("includes reasoning that output does not report", () => {
+    expect(cost(tokens(200_000, 50_000, 0, 0, 50_000), rate(4, 0))).toBe(1.2)
+  })
+
+  test("charges nothing when the rate is unknown", () => {
+    expect(cost(tokens(200_000, 50_000), rate(undefined, undefined))).toBe(0)
+  })
+
+  test("charges volume when the floor is unknown", () => {
+    expect(cost(tokens(200_000, 50_000), rate(4, undefined))).toBe(1)
+  })
+
   test("rounds credits to six decimals", () => {
     expect(cost(tokens(1_000_000, 0), rate(0.1234567, 0))).toBe(0.123457)
   })
@@ -39,6 +55,14 @@ describe("griphub budget gate", () => {
 
   test("allows half a credit or more", () => {
     expect(allows(0.5)).toBe(true)
+  })
+
+  test("blocks a negative balance", () => {
+    expect(allows(-1)).toBe(false)
+  })
+
+  test("fails open when the balance is not a number", () => {
+    expect(allows(Number.NaN)).toBe(true)
   })
 
   test("fails open when the balance is unknown", () => {
