@@ -147,6 +147,9 @@ const make = Effect.gen(function* () {
   const appProcess = yield* AppProcess.Service
   const flock = yield* EffectFlock.Service
   const installedVersion = yield* Ref.make(OPENCODE_VERSION)
+  // Griphub builds ship without an update feed, so automatic updates stay opt-in. Setting
+  // GRIPHUB_UPDATE_FEED to the update API base URL opts in; otherwise no request leaves the process.
+  const updateFeed = process.env.GRIPHUB_UPDATE_FEED?.trim().replace(/\/+$/, "")
   const channel = OPENCODE_CHANNEL.replace(/[^a-zA-Z0-9._-]/g, "-")
   const executable = yield* fs.realPath(process.execPath).pipe(Effect.orElseSucceed(() => process.execPath))
   const installedPackage = yield* Effect.gen(function* () {
@@ -321,7 +324,7 @@ const make = Effect.gen(function* () {
         fetch(
           core
             ? "https://formulae.brew.sh/api/formula/opencode.json"
-            : `https://opencode.ai/update/api/${encodeURIComponent(channel)}/${encodeURIComponent(OPENCODE_ARTIFACT)}/${distribution}?current=${encodeURIComponent(OPENCODE_VERSION)}`,
+            : `${updateFeed ?? "https://opencode.ai/update"}/api/${encodeURIComponent(channel)}/${encodeURIComponent(OPENCODE_ARTIFACT)}/${distribution}?current=${encodeURIComponent(OPENCODE_VERSION)}`,
           {
             signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
           },
@@ -613,6 +616,11 @@ const make = Effect.gen(function* () {
       })
       return undefined
     }
+    // Automatic updates are opt-in: without a feed, stop before reading the policy or the network.
+    if (!updateFeed) {
+      yield* Effect.logInfo("update check skipped", { reason: "feed-not-configured" })
+      return undefined
+    }
     const policy = yield* readPolicy()
     if (policy === "disable") {
       yield* Effect.logInfo("update check skipped", { reason: "policy-disabled" })
@@ -664,6 +672,11 @@ const make = Effect.gen(function* () {
       return {
         type: "unavailable" as const,
         message: "This build runs from a source checkout. Use an installed OpenCode release to check for updates.",
+      }
+    if (!updateFeed)
+      return {
+        type: "unavailable" as const,
+        message: "Automatic updates are not available for griphub code. Reinstall from the official source.",
       }
     const detected = yield* method()
     if (!detected && installedOwner) {

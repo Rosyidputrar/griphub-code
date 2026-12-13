@@ -11,6 +11,11 @@ export default Runtime.handler(
   Commands.commands.upgrade,
   Effect.fn("cli.upgrade")(
     function* (input) {
+      // There is no Griphub release feed yet, and the upstream OpenCode feed would overwrite this build.
+      if (!process.env.GRIPHUB_UPDATE_FEED?.trim())
+        return yield* Effect.fail(
+          new Error("Pembaruan otomatis belum tersedia untuk griphub code. Instal ulang dari sumber resmi."),
+        )
       intro("Upgrade")
       const updater = yield* Updater.Service
       const method = Option.getOrUndefined(input.method) ?? (yield* updater.method())

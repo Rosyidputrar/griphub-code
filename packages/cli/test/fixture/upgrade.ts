@@ -6,6 +6,15 @@ import upgrade from "../../src/commands/handlers/upgrade"
 import { Updater } from "../../src/services/updater"
 
 const record = (event: unknown) => console.log(`EVENT ${JSON.stringify(event)}`)
+const requests: string[] = []
+globalThis.fetch = Object.assign(
+  async (...args: Parameters<typeof fetch>) => {
+    const input = args[0]
+    requests.push(input instanceof Request ? input.url : input.toString())
+    return Response.json({ version: "0.0.0-beta-new", metadata: { package: "@opencode/cli" } })
+  },
+  { preconnect: fetch.preconnect },
+)
 
 await Effect.runPromise(
   Command.runWith(Commands.commands.upgrade.spec.pipe(Command.withHandler(upgrade)), { version: "test" })(
@@ -38,3 +47,4 @@ await Effect.runPromise(
     Effect.provide(NodeServices.layer),
   ),
 )
+if (process.env.UPGRADE_TEST_REPORT_FETCH) record(["fetch", requests])
