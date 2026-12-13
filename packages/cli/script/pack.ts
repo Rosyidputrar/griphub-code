@@ -8,11 +8,11 @@ import { chmod, mkdir, rm, utimes } from "node:fs/promises"
 import path from "node:path"
 
 // The first bin key decides which command postinstall.mjs installs, so the primary command stays first.
-export function releaseBin(command: string, legacyCommand?: string) {
+export function releaseBin(command: string, legacyCommand?: string, options?: { alias?: boolean }) {
   const file = `./bin/${command}.exe`
   const bin: Record<string, string> = { [command]: file }
   if (legacyCommand) bin[legacyCommand] = file
-  bin.griphub = file
+  if (options?.alias) bin.griphub = file
   return bin
 }
 
@@ -32,6 +32,7 @@ async function main() {
     name: pkg.name,
     command: "opencode",
     legacyCommand: "opencode2",
+    alias: true,
     binary: "opencode",
     packagePrefix: "@opencode/cli-",
     archive: (target) => target.startsWith("linux-"),
@@ -53,6 +54,7 @@ async function packDistribution(input: {
   name: string
   command: string
   legacyCommand?: string
+  alias?: boolean
   binary: string
   packagePrefix: string
   archive: (target: string) => boolean
@@ -86,7 +88,7 @@ async function packDistribution(input: {
     JSON.stringify(
       {
         name: input.name,
-        bin: releaseBin(input.command, input.legacyCommand),
+        bin: releaseBin(input.command, input.legacyCommand, { alias: input.alias }),
         ...(input.command !== input.binary ? { opencodeSourceBinary: input.binary } : {}),
         scripts: { postinstall: "node ./postinstall.mjs" },
         version,
