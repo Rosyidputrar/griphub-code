@@ -287,7 +287,15 @@ export const GriphubPlugin = define({
       (event) =>
         Effect.gen(function* () {
           const reading = yield* readUsage()
-          if (!GriphubUsage.blocks(reading)) return
+          // Gate on what this request actually costs to start: the floor of the requested model. An unknown model falls
+          // back to the cheapest floor in the catalog, and an empty catalog to the shared minimum.
+          const catalog = discovered.value?.models ?? []
+          const floors = catalog.flatMap((item) =>
+            typeof item.floorCredits === "number" && Number.isFinite(item.floorCredits) ? [item.floorCredits] : [],
+          )
+          const requested = catalog.find((item) => item.id === event.model.id)?.floorCredits
+          const required = requested ?? (floors.length > 0 ? Math.min(...floors) : GriphubBudget.minimumCredits)
+          if (!GriphubUsage.blocks(reading, required)) return
           // A 402 is what opencode maps to a quota error, so a step fails as an exhausted balance rather than auth.
           event.response = new Response(
             JSON.stringify({ error: { message: "Saldo kredit GripHub tidak mencukupi untuk melanjutkan." } }),
@@ -346,12 +354,16 @@ export const GriphubPlugin = define({
             const tokens = event.data.tokens
             if (!tokens) return
             const rate = discovered.value?.models.find((item) => item.id === step.model.id)
-            const credits = GriphubBudget.cost(tokens, {
-              creditsPerMillion: rate?.creditsPerMillion,
-              floorCredits: rate?.floorCredits,
-            })
+            const credits = GriphubBudget.cost(
+              tokens,
+              {
+                creditsPerMillion: rate?.creditsPerMillion,
+                floorCredits: rate?.floorCredits,
+              },
+              usage.value?.discountRate,
+            )
             GriphubBudget.add(ledger, step.sessionID, credits)
-            // Keep the short-lived balance honest between portal reads.
+            // Keep the short-lived balance honest between portal reads; `credits` is already the discounted invoice.
             if (usage.value?.balance != null)
               usage.value = { ...usage.value, balance: Math.max(0, usage.value.balance - credits) }
           }),
@@ -572,10 +584,7 @@ function fetchModels(
         const rate = rates.get(item.id)
         const image = capabilities.imageOutput === true || item.pricing?.unit === "credits_per_image"
         const state = health.get(item.id)
-        const success = state?.recentSuccessRate ?? state?.successRate
-        const healthy =
-          (state === undefined || (state.state === "up" && (success ?? 0) >= healthySuccessRate)) &&
-          (rate === undefined || rate.stockStatus === "available")
+        const healthy = modelHealthy(state, rate)
         return [
           {
             id: item.id,
@@ -599,6 +608,26 @@ function fetchModels(
       usageAt,
     }
   })
+}
+
+/**
+ * Health is judged field by field and every field the portal omits fails open. The status and stock endpoints change
+ * shape independently, so one missing counter must never reroute all traffic away from a working model.
+ */
+export function modelHealthy(
+  state:
+    | {
+        readonly state?: string | null
+        readonly successRate?: number | null
+        readonly recentSuccessRate?: number | null
+      }
+    | undefined,
+  rate: { readonly stockStatus?: string | null } | undefined,
+) {
+  if (state?.state != null && state.state !== "up" && state.state !== "degraded") return false
+  const success = state?.recentSuccessRate ?? state?.successRate
+  if (typeof success === "number" && Number.isFinite(success) && success < healthySuccessRate) return false
+  return rate?.stockStatus == null || rate.stockStatus === "available"
 }
 
 function usdIDR() {

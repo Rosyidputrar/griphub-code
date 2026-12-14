@@ -46,15 +46,29 @@ describe("griphub budget", () => {
   test("rounds credits to six decimals", () => {
     expect(cost(tokens(1_000_000, 0), rate(0.1234567, 0))).toBe(0.123457)
   })
+
+  test("applies a 3% loyalty discount to the volume", () => {
+    expect(cost(tokens(500_000, 0), rate(4, 0), 0.03)).toBe(1.94)
+  })
+
+  test("keeps the floor when the discounted volume is lower", () => {
+    expect(cost(tokens(5_000, 0), rate(4, 0.1), 0.03)).toBe(0.1)
+  })
+
+  test("ignores a missing or invalid discount", () => {
+    expect(cost(tokens(500_000, 0), rate(4, 0), undefined)).toBe(2)
+    expect(cost(tokens(500_000, 0), rate(4, 0), Number.NaN)).toBe(2)
+    expect(cost(tokens(500_000, 0), rate(4, 0), null)).toBe(2)
+  })
 })
 
 describe("griphub budget gate", () => {
-  test("blocks below half a credit", () => {
-    expect(allows(0.49)).toBe(false)
+  test("allows a balance at the cheapest model floor", () => {
+    expect(allows(0.05)).toBe(true)
   })
 
-  test("allows half a credit or more", () => {
-    expect(allows(0.5)).toBe(true)
+  test("blocks below the cheapest model floor", () => {
+    expect(allows(0.005)).toBe(false)
   })
 
   test("blocks a negative balance", () => {
@@ -67,5 +81,11 @@ describe("griphub budget gate", () => {
 
   test("fails open when the balance is unknown", () => {
     expect(allows(undefined)).toBe(true)
+    expect(allows(null)).toBe(true)
+  })
+
+  test("gates on the requested model floor instead of the shared minimum", () => {
+    expect(allows(0.05, 0.1)).toBe(false)
+    expect(allows(0.05, 0.01)).toBe(true)
   })
 })

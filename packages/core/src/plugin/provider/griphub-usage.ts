@@ -17,8 +17,12 @@ export type Reading = {
   readonly live: boolean
 }
 
-/** Refuse a request only on a portal reading; a restored or failed read must fail open. */
-export const blocks = (reading: Reading) => reading.live && !GriphubBudget.allows(reading.balance)
+/**
+ * Refuse a request only on a portal reading; a restored or failed read must fail open. `required` is the floor of the
+ * requested model, so a balance below the shared minimum but above the model floor still proceeds.
+ */
+export const blocks = (reading: Reading, required?: number) =>
+  reading.live && !GriphubBudget.allows(reading.balance, required)
 
 /** A live balance keeps gating this long after its portal read, even while refreshes fail. */
 export const LIVE_MAX_AGE_MS = 5 * 60_000

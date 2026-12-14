@@ -148,7 +148,7 @@ describe("griphub usage snapshot", () => {
   it.effect("keeps a live low balance blocking while its portal read is recent", () =>
     Effect.sync(() => {
       const now = Date.now()
-      const low = { balance: 0.1, discountRate: 0, creditExpiresAt: null }
+      const low = { balance: 0.005, discountRate: 0, creditExpiresAt: null }
       const reading = GriphubUsage.failed(low, { live: true, liveAt: now - 1_000 }, now)
       expect(GriphubUsage.blocks(reading)).toBe(true)
     }),
@@ -157,7 +157,7 @@ describe("griphub usage snapshot", () => {
   it.effect("stops blocking once the last live read is older than five minutes", () =>
     Effect.sync(() => {
       const now = Date.now()
-      const low = { balance: 0.1, discountRate: 0, creditExpiresAt: null }
+      const low = { balance: 0.005, discountRate: 0, creditExpiresAt: null }
       const reading = GriphubUsage.failed(low, { live: true, liveAt: now - GriphubUsage.LIVE_MAX_AGE_MS - 1 }, now)
       expect(GriphubUsage.blocks(reading)).toBe(false)
     }),
@@ -166,16 +166,32 @@ describe("griphub usage snapshot", () => {
   it.effect("never blocks on a restored balance after a failed refresh", () =>
     Effect.sync(() => {
       const now = Date.now()
-      const restored = { balance: 0.1, discountRate: 0, creditExpiresAt: null }
+      const restored = { balance: 0.005, discountRate: 0, creditExpiresAt: null }
       expect(GriphubUsage.blocks(GriphubUsage.failed(restored, { live: false, liveAt: 0 }, now))).toBe(false)
     }),
   )
 
-  it.effect("blocks a request on a live balance below the minimum", () =>
+  it.effect("blocks a request on a live balance below the cheapest model floor", () =>
     Effect.sync(() => {
-      expect(GriphubUsage.blocks({ balance: 0.1, live: true })).toBe(true)
-      expect(GriphubUsage.blocks({ balance: 0.5, live: true })).toBe(false)
+      expect(GriphubUsage.blocks({ balance: 0.005, live: true })).toBe(true)
+      expect(GriphubUsage.blocks({ balance: 0.05, live: true })).toBe(false)
       expect(GriphubUsage.blocks({ balance: null, live: true })).toBe(false)
+    }),
+  )
+
+  it.effect("gates on the floor of the requested model", () =>
+    Effect.sync(() => {
+      expect(GriphubUsage.blocks({ balance: 0.05, live: true }, 0.1)).toBe(true)
+      expect(GriphubUsage.blocks({ balance: 0.05, live: true }, 0.01)).toBe(false)
+    }),
+  )
+
+  it.effect("never blocks a restore or a failed read even when the requested floor is higher", () =>
+    Effect.sync(() => {
+      const now = Date.now()
+      const low = { balance: 0.05, discountRate: 0, creditExpiresAt: null }
+      expect(GriphubUsage.blocks(GriphubUsage.failed(low, { live: false, liveAt: 0 }, now), 0.1)).toBe(false)
+      expect(GriphubUsage.blocks({ balance: 0.05, live: false }, 0.1)).toBe(false)
     }),
   )
 
