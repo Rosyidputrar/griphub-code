@@ -54,9 +54,9 @@ Tema brand menjadi default dan biaya ditampilkan dalam Rupiah.
 - Memakai peran warna brand untuk status dan uang.
 - Memakai perintah `griphub` dan menampilkan biaya dalam Rupiah.
 
-## Belum dirilis
+## 0.3.2 — 2026-12-15
 
-Perbaikan dari review menyeluruh, belum masuk tag rilis.
+Perbaikan dari review pra-rilis menyeluruh.
 
 - **Biaya cache**: token cache ditagih memakai tarif portal GripHub, bukan tarif input biasa.
 - **Saldo basi**: saldo lama ditandai di TUI dan gate mengikuti saldo live; health mengikuti model terpilih.
@@ -71,3 +71,9 @@ Perbaikan dari review menyeluruh, belum masuk tag rilis.
 - **Smoke rilis**: setiap arsip dijalankan di runner native sebelum publish, sehingga target hasil cross-compile tidak terbit tanpa bukti binary berjalan.
 - **Keamanan**: kunci environment GripHub diredaksi dari log dan lokasi penyimpanannya didokumentasikan.
 - **Dokumentasi**: README lengkap untuk fitur, pemasangan, konfigurasi, dan rilis.
+- **Identitas**: upsell OpenCode Go, tautan/schema/User-Agent opencode.ai dipotong; nama database, log, dan plugin id memakai `griphub` dengan migrasi database yang aman.
+- **Tema**: kontras light memenuhi WCAG AA dan logo raster punya palet mode terang.
+- **Header**: pemakaian konteks dibulatkan ke bawah dan nama model dipotong dengan elipsis.
+- **Bahasa**: permukaan utama TUI diterjemahkan ke Indonesia; istilah teknis tetap Inggris.
+- **Katalog**: `script/griphub/sync.ts` memakai aturan plugin yang sama dan mempertahankan komentar JSONC saat menulis config.
+- **Dokumentasi**: `UPSTREAM.md` dan `CREDITS.md`; README memakai floor model, biaya cache, dan batas kredit yang sebenarnya.

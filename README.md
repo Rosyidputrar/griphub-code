@@ -70,7 +70,7 @@ Installer memasang ke `~/.local/bin/griphub`. Jika direktori itu belum ada di `P
 Versi tertentu:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/griphub-v0/install.sh | sh -s -- --version 0.3.1
+curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/griphub-v0/install.sh | sh -s -- --version 0.3.2
 ```
 
 Direktori lain:
@@ -84,7 +84,7 @@ GRIPHUB_INSTALL_DIR="$HOME/bin" sh install.sh
 Perintah `curl`/`irm` di atas mengambil skrip dari branch `griphub-v0` yang **mutable**: isinya bisa berubah tanpa rilis baru. Untuk hasil yang dapat direproduksi:
 
 - Pin skrip ke commit tertentu, mis. `https://raw.githubusercontent.com/Rosyidputrar/griphub-code/<commit-sha>/install.sh`, bukan ke branch. (Tag `v0.x` dipakai bersama oleh rilis upstream opencode, jadi commit SHA lebih aman.)
-- Tentukan versi arsip saat memasang: `| sh -s -- --version 0.3.1` atau set `GRIPHUB_VERSION=0.3.1`.
+- Tentukan versi arsip saat memasang: `| sh -s -- --version 0.3.2` atau set `GRIPHUB_VERSION=0.3.2`.
 - Installer memverifikasi `SHA256SUMS` sebelum memasang. Atestasi provenance arsip dibuat oleh workflow rilis dan dapat dicek dengan `gh attestation verify <arsip> --repo Rosyidputrar/griphub-code`.
 
 ### Windows (PowerShell)
@@ -282,7 +282,7 @@ Jika key pernah dibagikan/dipaste ke tempat tidak aman, **rotate** di dashboard 
 curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/griphub-v0/install.sh | sh
 
 # versi tertentu
-GRIPHUB_VERSION=0.3.1 sh install.sh
+GRIPHUB_VERSION=0.3.2 sh install.sh
 ```
 
 Auto-update belum tersedia untuk publik. Jangan gunakan feed opencode; itu akan memasang produk yang salah.
@@ -342,7 +342,7 @@ Kontribusi: buat branch topik dari `griphub-v0`, jalankan `bun run check`, lalu 
 Rilis manual (workflow GitHub Actions):
 
 ```sh
-gh workflow run griphub-release.yml -f version=0.3.1 -f dry_run=false
+gh workflow run griphub-release.yml -f version=0.3.2 -f dry_run=false
 ```
 
 Aset: `griphub-<os>-<arch>.tar.gz` (zip untuk Windows), masing-masing berisi `griphub` + `LICENSE`, plus `SHA256SUMS`.
