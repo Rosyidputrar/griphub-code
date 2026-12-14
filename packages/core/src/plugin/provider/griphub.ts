@@ -596,15 +596,17 @@ function usdIDR() {
 }
 
 // One credits-per-million rate as an estimated USD-per-million price. Rounding drops the float noise of the conversion.
-function price(credits: number | null | undefined): Model.Info["cost"][number] | undefined {
+export function price(credits: number | null | undefined): Model.Info["cost"][number] | undefined {
   if (typeof credits !== "number" || credits < 0) return undefined
-  const usd = Math.round((credits * 300 * 1e6) / usdIDR()) / 1e6
+  const usd = Money.USDPerMillionTokens.make(Math.round((credits * 300 * 1e6) / usdIDR()) / 1e6)
+  // The portal bills every reported counter (input, output, reasoning, cache read, cache write) at this same rate.
+  // Pricing cache at zero would make the footer estimate far below the portal invoice.
   return {
-    input: Money.USDPerMillionTokens.make(usd),
-    output: Money.USDPerMillionTokens.make(usd),
+    input: usd,
+    output: usd,
     cache: {
-      read: Money.USDPerMillionTokens.zero,
-      write: Money.USDPerMillionTokens.zero,
+      read: usd,
+      write: usd,
     },
   }
 }
