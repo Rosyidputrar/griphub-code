@@ -100,4 +100,25 @@ describe("griphub usage snapshot", () => {
       expect(GriphubUsage.blocks({ balance: null, live: true })).toBe(false)
     }),
   )
+
+  it.effect("uses a warm cache only while it belongs to the active key", () =>
+    Effect.sync(() => {
+      const now = Date.now()
+      expect(GriphubUsage.cacheValid({ at: now - 1_000, now, keyHash, currentKeyHash: keyHash })).toBe(true)
+      expect(
+        GriphubUsage.cacheValid({ at: now - 1_000, now, keyHash, currentKeyHash: "0000000000000000" }),
+      ).toBe(false)
+    }),
+  )
+
+  it.effect("rejects an unset or stale cache even for the same account", () =>
+    Effect.sync(() => {
+      const now = Date.now()
+      expect(GriphubUsage.cacheValid({ at: 0, now, keyHash, currentKeyHash: keyHash })).toBe(false)
+      expect(GriphubUsage.cacheValid({ at: now - 30_000, now, keyHash, currentKeyHash: keyHash })).toBe(false)
+      expect(GriphubUsage.cacheValid({ at: now - 1_000, now, keyHash: undefined, currentKeyHash: keyHash })).toBe(
+        false,
+      )
+    }),
+  )
 })

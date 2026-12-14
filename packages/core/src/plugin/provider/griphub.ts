@@ -205,13 +205,14 @@ export const GriphubPlugin = define({
     const publishSoon = () => publish().pipe(Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid)
     const readUsage = Effect.fnUntraced(function* () {
       const now = yield* Clock.currentTimeMillis
-      if (usage.at !== 0 && now - usage.at < 30_000)
-        return { balance: usage.value?.balance, live: usage.live } satisfies GriphubUsage.Reading
       const { apiKey } = yield* active()
       if (!apiKey) return GriphubUsage.failed(usage.value) satisfies GriphubUsage.Reading
       const keyHash = SharedCache.fingerprint(apiKey)
+      // A cached balance is only usable for the account that produced it; a switch must not ride out the interval.
+      if (GriphubUsage.cacheValid({ at: usage.at, now, keyHash: usage.keyHash, currentKeyHash: keyHash }))
+        return { balance: usage.value?.balance, live: usage.live } satisfies GriphubUsage.Reading
       // A balance from another account is never a live reading, even before the refresh notices the switch.
-      if (usage.keyHash !== undefined && usage.keyHash !== keyHash) {
+      if (!GriphubUsage.sameAccount(usage.keyHash, keyHash)) {
         resetUsage()
         yield* removeSnapshot()
       }

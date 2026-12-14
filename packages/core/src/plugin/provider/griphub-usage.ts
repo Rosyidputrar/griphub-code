@@ -23,6 +23,17 @@ export const blocks = (reading: Reading) => reading.live && !GriphubBudget.allow
 /** The reading a failed or skipped portal call leaves behind: its value may display, but it can never gate. */
 export const failed = (current: Usage | undefined): Reading => ({ balance: current?.balance, live: false })
 
+/** Whether a cached balance still belongs to the active account. */
+export const sameAccount = (cached: string | undefined, current: string) => cached === current
+
+/** A cached balance is usable only for the same account and inside the quota cache interval. */
+export const cacheValid = (input: {
+  readonly at: number
+  readonly now: number
+  readonly keyHash: string | undefined
+  readonly currentKeyHash: string
+}) => input.at !== 0 && input.now - input.at < 30_000 && sameAccount(input.keyHash, input.currentKeyHash)
+
 /** The catalog fields the snapshot keeps. Unknown prices stay null so the file shape is stable. */
 export type CatalogModel = {
   readonly id: string
