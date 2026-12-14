@@ -153,8 +153,10 @@ const shellConfigs = Effect.fnUntraced(function* (home: string) {
 
 function cleanShellConfig(content: string) {
   const lines = content.split("\n")
+  // Curl installs moved from `~/.opencode/bin` to `~/.cache/griphub/bin`; clean both so old and new installs uninstall.
   const entry = (line: string) =>
-    /^(?:export PATH=|fish_add_path\s)/.test(line.trim()) && line.includes(".opencode/bin")
+    /^(?:export PATH=|fish_add_path\s)/.test(line.trim()) &&
+    (line.includes(".opencode/bin") || line.includes(".cache/griphub/bin"))
   return lines
     .filter((line, index) => !entry(line) && !(line.trim() === "# opencode" && entry(lines[index + 1] ?? "")))
     .join("\n")
