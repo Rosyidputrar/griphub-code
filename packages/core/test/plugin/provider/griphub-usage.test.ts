@@ -85,11 +85,29 @@ describe("griphub usage snapshot", () => {
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   )
 
-  it.effect("allows a request when a restored balance could not be refreshed", () =>
+  it.effect("keeps a live low balance blocking while its portal read is recent", () =>
     Effect.sync(() => {
-      // A failed read demotes a restored 0.1 balance to non-live, so the gate fails open.
+      const now = Date.now()
+      const low = { balance: 0.1, discountRate: 0, creditExpiresAt: null }
+      const reading = GriphubUsage.failed(low, { live: true, liveAt: now - 1_000 }, now)
+      expect(GriphubUsage.blocks(reading)).toBe(true)
+    }),
+  )
+
+  it.effect("stops blocking once the last live read is older than five minutes", () =>
+    Effect.sync(() => {
+      const now = Date.now()
+      const low = { balance: 0.1, discountRate: 0, creditExpiresAt: null }
+      const reading = GriphubUsage.failed(low, { live: true, liveAt: now - GriphubUsage.LIVE_MAX_AGE_MS - 1 }, now)
+      expect(GriphubUsage.blocks(reading)).toBe(false)
+    }),
+  )
+
+  it.effect("never blocks on a restored balance after a failed refresh", () =>
+    Effect.sync(() => {
+      const now = Date.now()
       const restored = { balance: 0.1, discountRate: 0, creditExpiresAt: null }
-      expect(GriphubUsage.blocks(GriphubUsage.failed(restored))).toBe(false)
+      expect(GriphubUsage.blocks(GriphubUsage.failed(restored, { live: false, liveAt: 0 }, now))).toBe(false)
     }),
   )
 

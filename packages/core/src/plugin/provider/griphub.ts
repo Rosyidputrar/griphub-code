@@ -171,12 +171,14 @@ export const GriphubPlugin = define({
     const usage = {
       value: undefined as GriphubUsage.Usage | undefined,
       live: false,
+      liveAt: 0,
       keyHash: undefined as string | undefined,
       at: 0,
     }
     const resetUsage = () => {
       usage.value = undefined
       usage.live = false
+      usage.liveAt = 0
       usage.keyHash = undefined
       usage.at = 0
     }
@@ -206,11 +208,15 @@ export const GriphubPlugin = define({
     const readUsage = Effect.fnUntraced(function* () {
       const now = yield* Clock.currentTimeMillis
       const { apiKey } = yield* active()
-      if (!apiKey) return GriphubUsage.failed(usage.value) satisfies GriphubUsage.Reading
+      if (!apiKey)
+        return GriphubUsage.failed(usage.value, { live: false, liveAt: 0 }, now) satisfies GriphubUsage.Reading
       const keyHash = SharedCache.fingerprint(apiKey)
       // A cached balance is only usable for the account that produced it; a switch must not ride out the interval.
-      if (GriphubUsage.cacheValid({ at: usage.at, now, keyHash: usage.keyHash, currentKeyHash: keyHash }))
+      if (GriphubUsage.cacheValid({ at: usage.at, now, keyHash: usage.keyHash, currentKeyHash: keyHash })) {
+        // Serving the cache still respects the five-minute limit on a previously live balance.
+        usage.live = GriphubUsage.stillLive({ live: usage.live, liveAt: usage.liveAt }, now)
         return { balance: usage.value?.balance, live: usage.live } satisfies GriphubUsage.Reading
+      }
       // A balance from another account is never a live reading, even before the refresh notices the switch.
       if (!GriphubUsage.sameAccount(usage.keyHash, keyHash)) {
         resetUsage()
@@ -226,13 +232,16 @@ export const GriphubPlugin = define({
         Effect.orElseSucceed(() => undefined),
       )
       // A switch during the read makes this response belong to another account; never apply it.
+      const readAt = yield* Clock.currentTimeMillis
       if (!body || usage.keyHash !== bound) {
-        // Keep the last value for display, but a failed read must fail open.
-        usage.live = false
-        return GriphubUsage.failed(usage.value) satisfies GriphubUsage.Reading
+        // Keep a recently live balance gating for up to five minutes; a restored or expired one fails open.
+        const reading = GriphubUsage.failed(usage.value, { live: usage.live, liveAt: usage.liveAt }, readAt)
+        usage.live = reading.live
+        return reading
       }
       usage.value = body
       usage.live = true
+      usage.liveAt = readAt
       usage.keyHash = keyHash
       yield* publishSoon()
       return { balance: body.balance, live: true } satisfies GriphubUsage.Reading
@@ -253,11 +262,17 @@ export const GriphubPlugin = define({
         Effect.timeout("10 seconds"),
         Effect.orElseSucceed(() => undefined),
       )
-      if (!body || usage.keyHash !== bound) return
+      const readAt = yield* Clock.currentTimeMillis
+      if (!body || usage.keyHash !== bound) {
+        // A failed background refresh keeps a recent live balance gating; after five minutes it fails open.
+        usage.live = GriphubUsage.stillLive({ live: usage.live, liveAt: usage.liveAt }, readAt)
+        return
+      }
       usage.value = usageFrom(body)
       usage.live = true
+      usage.liveAt = readAt
       usage.keyHash = keyHash
-      usage.at = yield* Clock.currentTimeMillis
+      usage.at = readAt
       yield* publishSoon()
     })
 
@@ -355,6 +370,7 @@ export const GriphubPlugin = define({
       if (restored) {
         usage.value = restored
         usage.live = false
+        usage.liveAt = 0
       }
       usage.keyHash = keyHash
       // Only /v1/models and model-status block activation. /api/user-usage is the slowest endpoint (seconds), so it is
@@ -405,13 +421,14 @@ export const GriphubPlugin = define({
         .pipe(Effect.orElseSucceed(() => undefined))
       const models = loaded?.models ?? previous?.models
       if (!models) return { connection, value: previous, poll: true }
-      // A usage value served from the shared cache can be minutes old: it may display, but only a reading from the
-      // last 30 seconds counts as live for the gate.
-      if (loaded?.usage && loaded.usageAt !== undefined) {
+      // A usage value served from the shared cache can be minutes old: it may display and gate only while its portal
+      // read is within the five-minute staleness window, and never replaces a newer live reading.
+      if (loaded?.usage && loaded.usageAt !== undefined && loaded.usageAt >= usage.liveAt) {
         usage.value = loaded.usage
         usage.keyHash = keyHash
         usage.at = loaded.usageAt
-        usage.live = (yield* Clock.currentTimeMillis) - loaded.usageAt < 30_000
+        usage.live = GriphubUsage.stillLive({ live: true, liveAt: loaded.usageAt }, yield* Clock.currentTimeMillis)
+        if (usage.live) usage.liveAt = loaded.usageAt
       }
       const value = { key, baseURL: `${cloud}/v1`, models }
       discovered.value = value

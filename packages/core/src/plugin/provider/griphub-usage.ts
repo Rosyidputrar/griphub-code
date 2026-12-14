@@ -20,8 +20,23 @@ export type Reading = {
 /** Refuse a request only on a portal reading; a restored or failed read must fail open. */
 export const blocks = (reading: Reading) => reading.live && !GriphubBudget.allows(reading.balance)
 
-/** The reading a failed or skipped portal call leaves behind: its value may display, but it can never gate. */
-export const failed = (current: Usage | undefined): Reading => ({ balance: current?.balance, live: false })
+/** A live balance keeps gating this long after its portal read, even while refreshes fail. */
+export const LIVE_MAX_AGE_MS = 5 * 60_000
+
+export type LiveState = {
+  readonly live: boolean
+  readonly liveAt: number
+}
+
+/** Whether a previous live reading is recent enough to keep gating after a failed refresh. */
+export const stillLive = (live: LiveState, now: number) =>
+  live.live && live.liveAt !== 0 && now - live.liveAt < LIVE_MAX_AGE_MS
+
+/** The reading a failed refresh leaves behind: its value may display, and a recent live read may still gate. */
+export const failed = (usage: Usage | undefined, live: LiveState, now: number): Reading => ({
+  balance: usage?.balance,
+  live: stillLive(live, now),
+})
 
 /** Whether a cached balance still belongs to the active account. */
 export const sameAccount = (cached: string | undefined, current: string) => cached === current
