@@ -3,18 +3,28 @@ import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
 import { ConfigProvider } from "../src/config"
 import { ThemeProvider } from "../src/context/theme"
-import { SessionHeader, formatTokens, headerUsage, rerouteLabel } from "../src/routes/session/session-header"
+import {
+  SessionHeader,
+  formatTokens,
+  headerSegments,
+  headerUsage,
+  rerouteLabel,
+} from "../src/routes/session/session-header"
+import { stringWidth } from "../src/util/string-width"
 import { emptyThemeSource } from "./fixture/fixture"
 import { TestTuiContexts } from "./fixture/tui-environment"
 import { createTuiResolvedConfig } from "./fixture/tui-runtime"
 
-async function frame(props: {
-  model?: string
-  reroute?: { from: string; to: string }
-  effort?: string
-  used?: number
-  limit?: number
-}) {
+async function frame(
+  props: {
+    model?: string
+    reroute?: { from: string; to: string }
+    effort?: string
+    used?: number
+    limit?: number
+  },
+  width = 80,
+) {
   const app = await testRender(
     () => (
       <TestTuiContexts>
@@ -25,7 +35,7 @@ async function frame(props: {
         </ConfigProvider>
       </TestTuiContexts>
     ),
-    { width: 80, height: 4 },
+    { width, height: 4 },
   )
   try {
     await app.renderOnce()
@@ -60,6 +70,61 @@ test("tokens are shortened, with a comma decimal for millions", () => {
   expect(formatTokens(1_234_567)).toBe("1,2M")
   expect(formatTokens(Number.NaN)).toBeUndefined()
   expect(formatTokens(-1)).toBeUndefined()
+})
+
+test("usage rounds down so a nearly full context does not look full", async () => {
+  expect(formatTokens(199_600, "down")).toBe("199,6k")
+  expect(formatTokens(199_999, "down")).toBe("199,9k")
+  expect(formatTokens(200_000, "down")).toBe("200k")
+  expect(formatTokens(999, "down")).toBe("999")
+  expect(await frame({ model: "glm-5.4", used: 199_600, limit: 200_000 })).toContain("199,6k/200k")
+  expect(await frame({ model: "glm-5.4", used: 200_000, limit: 200_000 })).toContain("200k/200k")
+})
+
+test("a narrow header drops effort, then usage, and ellipsizes the model", () => {
+  const input = { model: "deepseek-v4.1-flash-experimental-preview", effort: "high", used: 199_600, limit: 200_000 }
+  const at = (width: number) =>
+    headerSegments(input, width)
+      .map((segment) => segment.text)
+      .join(" · ")
+
+  expect(at(80)).toContain("high")
+  expect(at(80)).toContain("199,6k/200k")
+
+  const medium = at(60)
+  expect(medium).not.toContain("high")
+  expect(medium).toContain("199,6k/200k")
+
+  for (const width of [40, 24]) {
+    const line = at(width)
+    expect(stringWidth(line)).toBeLessThanOrEqual(width)
+    expect(line.startsWith("● deepseek")).toBe(true)
+    expect(line.endsWith("…")).toBe(true)
+  }
+})
+
+test("the rendered header never exceeds a narrow terminal", async () => {
+  const props = {
+    model: "deepseek-v4.1-flash-experimental-preview",
+    effort: "high",
+    used: 199_600,
+    limit: 200_000,
+  }
+  for (const width of [40, 24]) {
+    const output = await frame(props, width)
+    expect(output.split("\n").every((line) => stringWidth(line) <= width)).toBe(true)
+    expect(output).toContain("●")
+    expect(output).toContain("…")
+  }
+})
+
+test("a narrow reroute keeps the actual model visible", () => {
+  const reroute = { from: "deepseek-v4.1-flash-experimental-preview", to: "glm-5.4" }
+  const line = headerSegments({ model: reroute.from, reroute, effort: "high", used: 199_600, limit: 200_000 }, 24)
+    .map((segment) => segment.text)
+    .join(" · ")
+  expect(line).toContain("→ glm-5.4")
+  expect(stringWidth(line)).toBeLessThanOrEqual(24)
 })
 
 test("usage shows a limit only from the model that produced it", () => {

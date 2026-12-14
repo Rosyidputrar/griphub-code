@@ -1738,7 +1738,7 @@ export function Session(props: {
         >
           <Show when={session()}>
             <box flexGrow={1} minHeight={0} position="relative">
-              <SessionHeader {...header()} />
+              <SessionHeader {...header()} width={contentWidth()} />
               <scrollbox
                 ref={(r) => {
                   scroll = r
