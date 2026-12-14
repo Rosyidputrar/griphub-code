@@ -813,7 +813,7 @@ test.each(["show", "hide"] as const)(
     })
     await setup.waitForFrame((frame) => frame.includes("Answer text"))
     if (thinking === "hide") {
-      const row = setup.captureCharFrame().split("\n").findIndex((line) => line.includes("+ Thought"))
+      const row = setup.captureCharFrame().split("\n").findIndex((line) => line.includes("+ Selesai berpikir"))
       await setup.mockMouse.click(6, row)
     }
     await setup.waitForFrame((frame) => frame.includes("THOUGHT_START"))
@@ -1474,9 +1474,9 @@ test("configured app binding opens settings", async () => {
   await setup.waitForFrame((frame) => frame.includes("command"))
 
   setup.mockInput.pressKey("F6")
-  const settings = await setup.waitForFrame((frame) => frame.includes("Settings"))
-  expect(settings).toContain("Color mode")
-  expect(settings).toContain("Animations")
+  const settings = await setup.waitForFrame((frame) => frame.includes("Pengaturan"))
+  expect(settings).toContain("Mode warna")
+  expect(settings).toContain("Animasi")
 })
 
 test("ctrl+c dismisses autocomplete and shell mode before exiting", async () => {

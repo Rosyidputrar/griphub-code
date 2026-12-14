@@ -164,12 +164,13 @@ async function until(app: App, condition: () => boolean) {
   while (!condition()) await new Promise((resolve) => app.renderer.once("frame", resolve))
 }
 
-// Settings join the palette's commands once its search applies.
-async function palette(app: App, command: string) {
+// Settings join the palette's commands once its search applies, while a query that matches nothing shows the empty list.
+async function palette(app: App, command: string, result: "match" | "empty" = "match") {
   app.mockInput.pressKey("p", { ctrl: true })
   await app.waitFor(() => app.renderer.currentFocusedRenderable instanceof InputRenderable)
   await app.mockInput.typeText(command)
-  return app.waitForFrame((frame) => frame.includes(command) && frame.includes("Pengaturan ·"))
+  const marker = result === "match" ? "Pengaturan ·" : "Tidak ada hasil"
+  return app.waitForFrame((frame) => frame.includes(command) && frame.includes(marker))
 }
 
 async function undoLast(app: App) {
@@ -526,7 +527,7 @@ test("with rich media, each tile opens the viewer at its file in the session's m
 
 test("without rich media, the palette offers no View media, and a pasted video's path stays text", async () => {
   await using app = await openSession({ config: { session: { image_preview: true } } })
-  expect((await palette(app, "View media")).match(/View media/g)).toEqual(["View media"])
+  expect((await palette(app, "View media", "empty")).match(/View media/g)).toEqual(["View media"])
   app.mockInput.pressEscape()
   app.mockInput.pasteBracketedText(videoFixture)
   const composer = () => app.renderer.currentFocusedEditor?.plainText ?? ""
