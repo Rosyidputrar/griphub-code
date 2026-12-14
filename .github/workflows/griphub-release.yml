@@ -8,17 +8,16 @@ name: griphub-release
 # - Residual risk: the installer and README still download scripts from the mutable
 #   `griphub-v0` branch. Pinning those is a separate task; treat that branch as trusted.
 
-run-name: "griphub release v${{ inputs.version }} (dry_run=${{ inputs.dry_run }})"
+run-name: "griphub release ${{ inputs.version != '' && format('v{0}', inputs.version) || '(version required)' }} (dry_run=${{ inputs.dry_run }})"
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        # Operator must enter the new version explicitly before publishing; the default is
-        # only a placeholder (version bump/release-numbering is tracked separately, G-16).
-        description: "Release version (numeric, without the v prefix) - enter the new version for a real publish"
-        required: false
-        default: "0.1.0"
+        # No default: publishing an old placeholder version by accident is worse than a failed
+        # dispatch, so every run has to name the version it builds and releases.
+        description: "Release version (numeric, without the v prefix) - required for dry runs and publishes"
+        required: true
         type: string
       dry_run:
         description: "Build and package archives without creating a GitHub release"
@@ -82,9 +81,70 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Every archive runs on its native runner before anything is published, so a cross-compiled
+  # target cannot ship without proof that the binary starts. Public repos get the free
+  # ubuntu-24.04-arm runner, so arm64 Linux needs no QEMU emulation. The darwin labels use the
+  # current native runner images: GitHub no longer offers macos-13/macos-14 (macos-15-intel is
+  # the supported Intel image, macos-15 the supported arm64 image). Dry runs execute this job
+  # too; only the release is gated on it.
+  smoke:
+    name: smoke ${{ matrix.target }} on ${{ matrix.runner }}
+    needs: build
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-latest
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-x64
+            runner: macos-15-intel
+          - target: windows-x64
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Download archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: griphub-${{ matrix.target }}
+          path: smoke-download
+
+      - name: Run the binary (POSIX)
+        if: matrix.target != 'windows-x64'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          archive="smoke-download/griphub-$TARGET.tar.gz"
+          [[ -f "$archive" ]] || { echo "missing archive: $archive" >&2; exit 1; }
+          mkdir -p smoke-run
+          tar -xzf "$archive" -C smoke-run
+          chmod +x smoke-run/griphub
+          output="$(./smoke-run/griphub --version)"
+          printf '%s\n' "$output"
+          grep -qi 'griphub' <<<"$output"
+
+      - name: Run the binary (Windows)
+        if: matrix.target == 'windows-x64'
+        shell: pwsh
+        run: |
+          $archive = "smoke-download/griphub-windows-x64.zip"
+          if (-not (Test-Path $archive)) { throw "missing archive: $archive" }
+          Expand-Archive -Path $archive -DestinationPath smoke-run -Force
+          $output = & ./smoke-run/griphub.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $output | Write-Output
+          if (($output -join "`n") -notmatch 'griphub') { throw "version output does not mention griphub" }
+
   publish:
     name: checksums ${{ inputs.dry_run && 'and dry-run summary' || 'and publish release' }}
-    needs: build
+    needs: [build, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -95,7 +155,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 1
+          # Full history and tags: the release notes list GripHub commits since the previous
+          # GripHub tag, and upstream opencode tags share the v0.x namespace.
+          fetch-depth: 0
 
       - name: Download archives
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -150,10 +212,67 @@ jobs:
             echo "rilis $tag sudah ada; naikkan versi" >&2
             exit 1
           fi
+
+          # Pick the previous GripHub release tag. Upstream opencode tags share the v0.x
+          # namespace, so "git describe" can return an unrelated upstream tag; GripHub release
+          # tags are the ones whose commit contains the GripHub packaging script.
+          previous=""
+          while IFS= read -r candidate; do
+            [[ "$candidate" == "$tag" ]] && continue
+            git cat-file -e "$candidate:script/griphub/release.sh" 2>/dev/null || continue
+            previous="$candidate"
+            break
+          done < <(git tag --merged HEAD --sort=-v:refname --list 'v0.*')
+
+          notes_file="dist-release/release-notes.md"
+          {
+            echo "## GripHub Code v$VERSION"
+            echo
+            echo "Rilis GripHub Code, klien terminal untuk GripHub Router dan fork opencode."
+            echo
+            if [[ -n "$previous" ]]; then
+              echo "### Perubahan sejak $previous"
+              echo
+              git log --oneline --no-decorate -n 40 "$previous..HEAD"
+            else
+              echo "### Perubahan terbaru"
+              echo
+              echo "_Belum ada tag rilis GripHub sebelumnya; menampilkan 30 commit terakhir._"
+              echo
+              git log --oneline --no-decorate -n 30 HEAD
+            fi
+            printf '%s\n' \
+              '' \
+              '### Aset & verifikasi' \
+              '' \
+              '- `griphub-linux-x64.tar.gz`' \
+              '- `griphub-linux-arm64.tar.gz`' \
+              '- `griphub-darwin-arm64.tar.gz`' \
+              '- `griphub-darwin-x64.tar.gz`' \
+              '- `griphub-windows-x64.zip`' \
+              '- `SHA256SUMS`' \
+              '' \
+              'Verifikasi checksum:' \
+              '' \
+              '```sh' \
+              'sha256sum -c SHA256SUMS' \
+              '```' \
+              '' \
+              'Setiap arsip memiliki atestasi provenance build dari workflow ini. Verifikasi dengan:' \
+              '' \
+              '```sh' \
+              'gh attestation verify <arsip> --repo ${{ github.repository }}' \
+              '```' \
+              '' \
+              'Lisensi MIT. GripHub Code adalah fork opencode; atribusi dipertahankan.'
+          } >"$notes_file"
+          echo "catatan rilis:"
+          cat "$notes_file"
+
           gh release create "$tag" \
             --target "${{ github.sha }}" \
-            --title "GripHub $tag" \
-            --notes "GripHub CLI $tag"
+            --title "GripHub Code $tag" \
+            --notes-file "$notes_file"
           gh release upload "$tag" dist-release/assets/*
           gh release view "$tag" --json url,assets
 
