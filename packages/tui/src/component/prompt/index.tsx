@@ -14,6 +14,7 @@ import path from "path"
 import { useLocal } from "../../context/local"
 import { useTheme, useThemes } from "../../context/theme"
 import { tint } from "../../theme/color"
+import { space } from "../../design/tokens"
 import { createAnimatable, tween } from "../../ui/animation"
 import { EmptyBorder, SplitBorder } from "../../ui/border"
 import { useTuiPaths, useTuiTerminalEnvironment } from "../../context/runtime"
@@ -1871,9 +1872,9 @@ export function Prompt(props: PromptProps) {
           }}
         >
           <box
-            paddingLeft={dimensions().width < 44 ? 1 : 2}
-            paddingRight={dimensions().width < 44 ? 1 : 2}
-            paddingTop={1}
+            paddingLeft={dimensions().width < 44 ? space[1] : space[2]}
+            paddingRight={dimensions().width < 44 ? space[1] : space[2]}
+            paddingTop={space[1]}
             flexShrink={0}
             backgroundColor={promptBg()}
             flexGrow={1}
@@ -2057,7 +2058,7 @@ export function Prompt(props: PromptProps) {
               cursorColor={disabled() ? theme.background.raised.base : theme.text.base}
               syntaxStyle={syntax()}
             />
-            <box flexDirection="row" flexShrink={0} paddingTop={1} gap={1} justifyContent="space-between">
+            <box flexDirection="row" flexShrink={0} paddingTop={space[1]} gap={space[1]} justifyContent="space-between">
               <PromptMetadataRow
                 mode={store.mode}
                 agent={agentLabel()}
