@@ -46,8 +46,12 @@ test("a session without a model or usage renders nothing", async () => {
 
 test("tokens are shortened, with a comma decimal for millions", () => {
   expect(formatTokens(999)).toBe("999")
+  expect(formatTokens(1_000)).toBe("1k")
   expect(formatTokens(42_000)).toBe("42k")
+  expect(formatTokens(999_499)).toBe("999k")
+  expect(formatTokens(999_500)).toBe("1M")
   expect(formatTokens(1_200_000)).toBe("1,2M")
+  expect(formatTokens(1_234_567)).toBe("1,2M")
   expect(formatTokens(Number.NaN)).toBeUndefined()
   expect(formatTokens(-1)).toBeUndefined()
 })

@@ -6,7 +6,8 @@ export function formatTokens(value: number) {
   if (!Number.isFinite(value) || value < 0) return
   const rounded = Math.round(value)
   if (rounded < 1_000) return String(rounded)
-  if (rounded < 1_000_000) return `${Math.round(rounded / 1_000)}k`
+  const thousands = Math.round(rounded / 1_000)
+  if (thousands < 1_000) return `${thousands}k`
   return `${(rounded / 1_000_000).toFixed(1).replace(/\.0$/, "").replace(".", ",")}M`
 }
 
