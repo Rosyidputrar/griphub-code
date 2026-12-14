@@ -36,6 +36,9 @@ jobs:
       - name: Lint and typecheck
         run: bun run check
 
+      - name: Secret scan
+        run: bash script/griphub/secret-scan.sh
+
       - name: Test GripHub provider budget and chain (core)
         working-directory: packages/core
         run: bun test test/plugin/provider/griphub-budget.test.ts test/plugin/provider/griphub-chain.test.ts
