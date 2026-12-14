@@ -1,5 +1,4 @@
 import { define } from "@opencode/plugin/effect/plugin"
-import { Money } from "@opencode/schema/money"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Global } from "@opencode/util/global"
 import { Clock, Duration, Effect, Option, Result, Schema, Semaphore, Stream } from "effect"
@@ -14,6 +13,7 @@ import { Variant } from "../../variant.js"
 import type { PluginInternal } from "../internal.js"
 import { GriphubBudget } from "./griphub-budget.js"
 import { GriphubChain } from "./griphub-chain.js"
+import { modelHealthy, price } from "./griphub-model.js"
 import { GriphubUsage } from "./griphub-usage.js"
 import { ProviderRefresh } from "./refresh.js"
 
@@ -22,9 +22,6 @@ const integrationID = Integration.ID.make("griphub")
 const modelPackage = "@opencode/ai/providers/openai-compatible"
 const cloud = "https://griphubrouter.web.id"
 const keyEnv = "GRIPHUB_API_KEY"
-// 1 credit is Rp300. OpenCode prices in USD per million tokens, so credits per million become USD per million.
-const defaultUSDIDR = 16_500
-const healthySuccessRate = 90
 
 const Count = Schema.optional(Schema.NullOr(Schema.Number))
 const Bool = Schema.optional(Schema.NullOr(Schema.Boolean))
@@ -639,43 +636,5 @@ function fetchModels(
   })
 }
 
-/**
- * Health is judged field by field and every field the portal omits fails open. The status and stock endpoints change
- * shape independently, so one missing counter must never reroute all traffic away from a working model.
- */
-export function modelHealthy(
-  state:
-    | {
-        readonly state?: string | null
-        readonly successRate?: number | null
-        readonly recentSuccessRate?: number | null
-      }
-    | undefined,
-  rate: { readonly stockStatus?: string | null } | undefined,
-) {
-  if (state?.state != null && state.state !== "up" && state.state !== "degraded") return false
-  const success = state?.recentSuccessRate ?? state?.successRate
-  if (typeof success === "number" && Number.isFinite(success) && success < healthySuccessRate) return false
-  return rate?.stockStatus == null || rate.stockStatus === "available"
-}
-
-function usdIDR() {
-  const value = Number(process.env.GRIPHUB_USD_IDR)
-  return Number.isFinite(value) && value > 0 ? value : defaultUSDIDR
-}
-
-// One credits-per-million rate as an estimated USD-per-million price. Rounding drops the float noise of the conversion.
-export function price(credits: number | null | undefined): Model.Info["cost"][number] | undefined {
-  if (typeof credits !== "number" || credits < 0) return undefined
-  const usd = Money.USDPerMillionTokens.make(Math.round((credits * 300 * 1e6) / usdIDR()) / 1e6)
-  // The portal bills every reported counter (input, output, reasoning, cache read, cache write) at this same rate.
-  // Pricing cache at zero would make the footer estimate far below the portal invoice.
-  return {
-    input: usd,
-    output: usd,
-    cache: {
-      read: usd,
-      write: usd,
-    },
-  }
-}
+// Re-exported for the provider's existing consumers and tests; the rules live in griphub-model.ts.
+export { modelHealthy, price } from "./griphub-model.js"

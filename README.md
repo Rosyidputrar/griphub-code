@@ -187,7 +187,6 @@ Rantai fallback bawaan:
 |---|---|---|
 | `GRIPHUB_API_KEY` | API key GripHub (wajib) | — |
 | `GRIPHUB_USD_IDR` | Kurs untuk menampilkan biaya `≈Rp` | `16500` |
-| `GRIPHUB_IDR_PER_CREDIT` | Kurs kredit untuk generator katalog | `300` |
 | `GRIPHUB_BASE` | Base URL untuk generator katalog | `https://griphubrouter.web.id` |
 | `GRIPHUB_UPDATE_FEED` | Opt-in feed pembaruan sendiri | kosong (nonaktif) |
 
