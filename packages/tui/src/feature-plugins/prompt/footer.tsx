@@ -9,10 +9,8 @@ import { createGoal, GoalStatus } from "./goal"
 import { busyCounts, busyTab } from "../../routes/session/composer/tabs"
 import { useConfig } from "../../config"
 
-const money = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-})
+const GRIPHUB_USD_IDR = Number(process.env.GRIPHUB_USD_IDR) || 16_500
+const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
 
 export function PromptFooter(props: {
   context: Plugin.Context
@@ -43,7 +41,7 @@ export function PromptFooter(props: {
     const cost = props.context.data.session.cost(props.sessionID)
     return [
       usage ? formatContextUsage(usage.tokens, usage.percent) : undefined,
-      cost > 0 ? money.format(cost) : undefined,
+      cost > 0 ? `≈Rp${rupiah.format(cost * GRIPHUB_USD_IDR)}` : undefined,
     ].filter((item): item is string => Boolean(item))
   })
   const live = createMemo(() => [scripts(), subagents(), shells()].filter((item): item is string => Boolean(item)))

@@ -10,7 +10,7 @@ import { useRoute } from "../context/route"
 import { getScrollAcceleration } from "../util/scroll"
 import { useTheme } from "../context/theme"
 import { emptyPrompt } from "../prompt/history"
-import { DIALOG_INSET, DialogFooter, DialogHeader, DialogLayout, dialogWidth, useDialog } from "../ui/dialog"
+import { DIALOG_INSET, DialogFooter, DialogHeader, DialogLayout, dialogWidthFor, useDialog } from "../ui/dialog"
 import { FilePath } from "../ui/file-path"
 import { useToast } from "../ui/toast"
 import { errorDetails } from "../util/error-details"
@@ -102,7 +102,7 @@ export function DialogErrorDetails(props: {
             {(source) => (
               <FilePath
                 value={source()}
-                maxWidth={Math.min(dialogWidth(dialog.size), dimensions().width - 2) - DIALOG_INSET * 2}
+                maxWidth={dialogWidthFor(dialog.size, dimensions().width) - DIALOG_INSET * 2}
                 fg={theme.text.muted}
               />
             )}

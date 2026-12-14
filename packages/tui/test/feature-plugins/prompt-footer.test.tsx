@@ -53,7 +53,7 @@ test("prompt footer separates simultaneous subagent, shell, and usage status", a
 
   try {
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("ctrl+j 1 subagent · 1 shell · $1.00")
+    expect(app.captureCharFrame()).toContain("ctrl+j 1 subagent · 1 shell · ≈Rp16.500")
     expect(app.captureCharFrame()).toContain("ctrl+p command")
 
     await app.mockMouse.moveTo(2, 0)
@@ -72,7 +72,7 @@ test("prompt footer separates simultaneous subagent, shell, and usage status", a
 
     setActiveSubagent(false)
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("ctrl+j 1 shell · $1.00")
+    expect(app.captureCharFrame()).toContain("ctrl+j 1 shell · ≈Rp16.500")
     await app.mockMouse.click(2, 0)
     await app.mockMouse.click(9, 0)
     expect(dispatched.slice(-2)).toEqual([
@@ -143,14 +143,14 @@ test("prompt footer can hide details", async () => {
 
   try {
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("1.0K (10%) · $1.00")
+    expect(app.captureCharFrame()).toContain("1.0K (10%) · ≈Rp16.500")
     expect(app.captureCharFrame()).toContain("ctrl+p command")
 
     setShowDetails(false)
     await app.renderOnce()
     const frame = app.captureCharFrame()
     expect(frame).not.toContain("1.0K (10%)")
-    expect(frame).not.toContain("$1.00")
+    expect(frame).not.toContain("≈Rp16.500")
     expect(frame).not.toContain("ctrl+p command")
 
     setSessionID(undefined)

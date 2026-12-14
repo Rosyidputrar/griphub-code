@@ -2,7 +2,7 @@ import { batch, createEffect, createMemo, createResource, createSignal, onCleanu
 import type { OpenCodeEvent, SessionInfo } from "@opencode/client"
 import path from "path"
 import { useTerminalDimensions } from "../util/terminal-dimensions"
-import { DIALOG_LIST_INSET, dialogWidth, useDialog } from "../ui/dialog"
+import { DIALOG_LIST_INSET, dialogWidthFor, useDialog } from "../ui/dialog"
 import { DialogSelect, dialogSelectContentWidth, type DialogSelectRef } from "../ui/dialog-select"
 import { DialogPrompt } from "../ui/dialog-prompt"
 import { useRoute } from "../context/route"
@@ -248,7 +248,7 @@ export function DialogOpen(props: { sessions: SessionInfo[]; onLoad: (sessions: 
         const footer = abbreviateHome(item.directory, paths.home)
         const git = item.project?.vcs === "git"
         const width =
-          dialogSelectContentWidth(Math.min(dialogWidth("large"), dimensions().width - 2)) -
+          dialogSelectContentWidth(dialogWidthFor("large", dimensions().width)) -
           stringWidth(title) -
           (git ? 2 : 0)
         return {
@@ -284,7 +284,7 @@ export function DialogOpen(props: { sessions: SessionInfo[]; onLoad: (sessions: 
     ]
     const width = Math.max(
       0,
-      dialogSelectContentWidth(Math.min(dialogWidth("large"), dimensions().width - 2)) -
+      dialogSelectContentWidth(dialogWidthFor("large", dimensions().width)) -
         Math.max(
           ...directories.map((directory) =>
             stringWidth(

@@ -9,7 +9,7 @@ import { useConfig, useNewDesigns } from "../config"
 import {
   DIALOG_INSET,
   DialogBleed,
-  dialogWidth,
+  dialogWidthFor,
   DialogHeader,
   DialogLayout,
   useDialog,
@@ -52,7 +52,7 @@ export function DialogWorkspaceFileChanges(props: {
   const fileNameWidth = createMemo(() =>
     Math.max(
       2,
-      Math.min(dialogWidth("medium"), dimensions().width - 2) -
+      dialogWidthFor("medium", dimensions().width) -
         DIALOG_INSET * 2 -
         2 -
         Math.max(7, ...props.files.map(changeCountWidth)),

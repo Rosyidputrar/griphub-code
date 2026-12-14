@@ -13,7 +13,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogLayout,
-  dialogWidth,
+  dialogWidthFor,
   useDialog,
 } from "../../ui/dialog"
 import { useToast } from "../../ui/toast"
@@ -55,7 +55,7 @@ export function DialogExecute(props: { part: SessionMessageAssistantTool }) {
   // Code and JSON wrap by character, so the content height is known up front.
   // Sizing synchronously lets the dialog open complete instead of growing over frames.
   const height = createMemo(() => {
-    const width = Math.max(20, Math.min(dialogWidth(dialog.size), dimensions().width - 2) - DIALOG_INSET * 2)
+    const width = Math.max(20, dialogWidthFor(dialog.size, dimensions().width) - DIALOG_INSET * 2)
     const codeWidth = Math.max(1, width - digits() - 1)
     const body = highlighted()
     const outputRows = body

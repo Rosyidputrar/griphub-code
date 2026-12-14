@@ -15,7 +15,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogLayout,
-  dialogWidth,
+  dialogWidthFor,
   useDialog,
   type DialogContext,
 } from "./dialog"
@@ -281,7 +281,7 @@ export function DialogSelect<T>(props: DialogSelectProps<T>) {
   const dimensions = useTerminalDimensions()
   const limit = createMemo(() => Math.floor(dimensions().height / 2) - 6)
   const detailsWidth = createMemo(() =>
-    dialogSelectContentWidth(Math.min(dialogWidth(dialog.size), dimensions().width)),
+    dialogSelectContentWidth(dialogWidthFor(dialog.size, dimensions().width)),
   )
   const height = createMemo(() => Math.min(rows(), limit()))
 

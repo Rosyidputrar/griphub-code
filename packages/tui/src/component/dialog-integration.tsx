@@ -25,7 +25,7 @@ import { useTheme } from "../context/theme"
 import {
   DIALOG_INSET,
   DIALOG_LIST_INSET,
-  dialogWidth,
+  dialogWidthFor,
   DialogBleed,
   DialogFooter,
   DialogHeader,
@@ -722,7 +722,7 @@ function LinkRows(props: { url: string }) {
   const theme = useTheme().surface("dialog")
   const dimensions = useTerminalDimensions()
   const rows = createMemo(() => {
-    const width = Math.min(dialogWidth("medium"), dimensions().width - 2) - DIALOG_INSET * 2
+    const width = dialogWidthFor("medium", dimensions().width) - DIALOG_INSET * 2
     if (Locale.takeWidth(props.url, width) === props.url) return [props.url]
     const head = props.url.slice(0, width)
     const cut = Math.max(head.lastIndexOf("/"), head.lastIndexOf("?"), head.lastIndexOf("&"))

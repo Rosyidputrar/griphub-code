@@ -75,6 +75,7 @@ import { SessionHeader, headerUsage } from "./session-header"
 import { DialogGoUpsell } from "../../component/dialog-go-upsell"
 import { UsageLimitNotice, useLimitNotice, useUsageAlerts } from "../../component/usage"
 import { useStorage } from "../../context/storage"
+import { copy } from "../../copy"
 import { Composer } from "./composer"
 import { busyCounts, busyTab } from "./composer/tabs"
 import { filetype } from "../../util/filetype"
@@ -155,6 +156,11 @@ export { InlineToolRow } from "./message-parts"
 export { toolDisplay } from "./message-parts"
 
 addDefaultParsers(parsers.parsers)
+
+const placeholder = {
+  normal: copy.prompt.home,
+  shell: copy.prompt.shell,
+}
 
 // Exclude temporary bottom space when measuring the real transcript height.
 const NAVIGATION_SLACK_ID = "session-navigation-slack"
@@ -1919,6 +1925,7 @@ export function Session(props: {
                     visible={!findOpen()}
                     ref={bind}
                     muted={props.promptMuted}
+                    placeholders={placeholder}
                     onSubmit={() => {
                       if (config.session?.submit_scroll !== "keep") toBottom()
                     }}
