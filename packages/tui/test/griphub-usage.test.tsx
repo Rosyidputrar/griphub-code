@@ -4,10 +4,12 @@ import { testRender } from "@opentui/solid"
 import { ConfigProvider } from "../src/config"
 import { ThemeProvider } from "../src/context/theme"
 import {
+  accept,
   balanceAge,
   BALANCE_MAX_AGE_MS,
   formatRupiah,
   health,
+  initial,
   isBalanceStale,
   parse,
   read,
@@ -73,6 +75,28 @@ test("parse rejects malformed snapshots", () => {
   expect(parse("not-json")).toBeUndefined()
   expect(parse({ updatedAt: 1, models: [] })).toBeUndefined()
   expect(parse({ updatedAt: snapshot.updatedAt, models: "none" })).toBeUndefined()
+})
+
+test("polling ignores a snapshot written before the last one and resets when the file disappears", () => {
+  const newer: Snapshot = { ...snapshot, updatedAt: new Date(now).toISOString(), balance: 50 }
+  const older: Snapshot = { ...snapshot, updatedAt: new Date(now - 60_000).toISOString(), balance: 10 }
+
+  let state = accept(initial, newer)
+  expect(state.usage?.balance).toBe(50)
+
+  // A second process finishing an older write must not make the status line go backwards.
+  state = accept(state, older)
+  expect(state.usage?.balance).toBe(50)
+
+  state = accept(state, { ...newer, updatedAt: new Date(now + 60_000).toISOString(), balance: 60 })
+  expect(state.usage?.balance).toBe(60)
+
+  // A deleted file resets the watermark so the next writer starts clean.
+  state = accept(state, undefined)
+  expect(state.usage).toBeUndefined()
+  expect(state.updatedAt).toBeUndefined()
+  state = accept(state, older)
+  expect(state.usage?.balance).toBe(10)
 })
 
 test("a missing or broken file reads as absent, and the data directory resolves usage.json", async () => {

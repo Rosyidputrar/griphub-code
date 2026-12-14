@@ -95,19 +95,42 @@ export function isBalanceStale(snapshot: Pick<Snapshot, "balanceAt">, now: numbe
   return age === null || age >= BALANCE_MAX_AGE_MS
 }
 
+/** The accepted snapshot and the `updatedAt` watermark used to keep polling monotonic. */
+export type UsageState = {
+  readonly usage: Snapshot | undefined
+  /** Milliseconds of the newest accepted `updatedAt`; undefined after the file disappears. */
+  readonly updatedAt: number | undefined
+}
+
+export const initial: UsageState = { usage: undefined, updatedAt: undefined }
+
+/**
+ * Accepts a snapshot only when it is not older than the last accepted write, so a second process finishing an older
+ * write cannot make the status line move backwards. A missing file resets the watermark.
+ */
+export function accept(state: UsageState, snapshot: Snapshot | undefined): UsageState {
+  if (!snapshot) return initial
+  const at = Date.parse(snapshot.updatedAt)
+  if (state.updatedAt !== undefined && Number.isFinite(at) && at < state.updatedAt) return state
+  return { usage: snapshot, updatedAt: Number.isFinite(at) ? at : state.updatedAt }
+}
+
 /** Polls the shared snapshot so another process can refresh the balance while Home is open. */
 export function createGriphubUsage(target?: string) {
   const [usage, setUsage] = createSignal<Snapshot | undefined>()
   let closed = false
   let timer: ReturnType<typeof setInterval> | undefined
   let busy = false
+  let state = initial
 
   const load = async () => {
     if (busy) return
     busy = true
-    const next = await read(target)
+    const snapshot = await read(target)
     busy = false
-    if (!closed) setUsage(next)
+    if (closed) return
+    state = accept(state, snapshot)
+    setUsage(state.usage)
   }
 
   onMount(() => {

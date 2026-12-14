@@ -165,6 +165,9 @@ export const GriphubPlugin = define({
     const snapshots = Semaphore.makeUnsafe(1)
     const removeSnapshot = () =>
       GriphubUsage.remove(fs, global.data).pipe(snapshots.withPermit)
+    // One portal read at a time. The slower background refresh waits here, while the request gate only takes the
+    // permit when it is free; a gate that loses keeps its cached reading instead of waiting for the refresh.
+    const fetches = GriphubUsage.fetchGate()
 
     // Credit balance goes stale quickly, so it is cached briefly instead of fetched on every step. `live` records
     // whether the value came from the portal in this process: a restored or failed read must never gate a request.
@@ -208,7 +211,13 @@ export const GriphubPlugin = define({
       )
     })
     // Activation must not wait on the write; the fiber stays inside the plugin scope, so shutdown cannot leak it.
-    const publishSoon = () => publish().pipe(Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid)
+    // Every publish stamps the clock so per-step decrements can throttle themselves against the last write.
+    let publishedAt = 0
+    const publishSoon = () =>
+      Effect.gen(function* () {
+        publishedAt = yield* Clock.currentTimeMillis
+        yield* publish().pipe(Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid)
+      })
     const readUsage = Effect.fnUntraced(function* () {
       const now = yield* Clock.currentTimeMillis
       const { apiKey } = yield* active()
@@ -221,65 +230,83 @@ export const GriphubPlugin = define({
         usage.live = GriphubUsage.stillLive({ live: usage.live, liveAt: usage.liveAt }, now)
         return { balance: usage.value?.balance, live: usage.live } satisfies GriphubUsage.Reading
       }
-      // A balance from another account is never a live reading, even before the refresh notices the switch.
-      if (!GriphubUsage.sameAccount(usage.keyHash, keyHash)) {
-        resetUsage()
-        yield* removeSnapshot()
-      }
-      // Back off to the next interval even when the portal is down.
-      const bound = usage.keyHash
-      usage.at = now
-      const body = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
-        Effect.map(usageFrom),
-        Effect.timeout("4 seconds"),
-        Effect.orElseSucceed(() => undefined),
+      const read = yield* fetches.now(
+        Effect.gen(function* () {
+          // A refresh may have landed while this request waited; serve its fresh cache instead of a second GET.
+          const started = yield* Clock.currentTimeMillis
+          if (GriphubUsage.cacheValid({ at: usage.at, now: started, keyHash: usage.keyHash, currentKeyHash: keyHash })) {
+            usage.live = GriphubUsage.stillLive({ live: usage.live, liveAt: usage.liveAt }, started)
+            return { balance: usage.value?.balance, live: usage.live } satisfies GriphubUsage.Reading
+          }
+          // A balance from another account is never a live reading, even before the refresh notices the switch.
+          if (!GriphubUsage.sameAccount(usage.keyHash, keyHash)) {
+            resetUsage()
+            yield* removeSnapshot()
+          }
+          // Back off to the next interval even when the portal is down.
+          const bound = usage.keyHash
+          usage.at = started
+          const body = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
+            Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
+            Effect.map(usageFrom),
+            Effect.timeout("4 seconds"),
+            Effect.orElseSucceed(() => undefined),
+          )
+          // A switch during the read makes this response belong to another account; never apply it.
+          const readAt = yield* Clock.currentTimeMillis
+          if (!body || usage.keyHash !== bound) {
+            // Keep a recently live balance gating for up to five minutes; a restored or expired one fails open.
+            const reading = GriphubUsage.failed(usage.value, { live: usage.live, liveAt: usage.liveAt }, readAt)
+            usage.live = reading.live
+            return reading
+          }
+          usage.value = body
+          usage.live = true
+          usage.liveAt = readAt
+          usage.balanceAt = readAt
+          usage.keyHash = keyHash
+          yield* publishSoon()
+          return { balance: body.balance, live: true } satisfies GriphubUsage.Reading
+        }),
       )
-      // A switch during the read makes this response belong to another account; never apply it.
-      const readAt = yield* Clock.currentTimeMillis
-      if (!body || usage.keyHash !== bound) {
-        // Keep a recently live balance gating for up to five minutes; a restored or expired one fails open.
-        const reading = GriphubUsage.failed(usage.value, { live: usage.live, liveAt: usage.liveAt }, readAt)
-        usage.live = reading.live
-        return reading
-      }
-      usage.value = body
-      usage.live = true
-      usage.liveAt = readAt
-      usage.balanceAt = readAt
-      usage.keyHash = keyHash
-      yield* publishSoon()
-      return { balance: body.balance, live: true } satisfies GriphubUsage.Reading
+      // A refresh holds the permit: keep the cached reading and let its five-minute staleness / fail-open rule decide.
+      if (Option.isNone(read))
+        return GriphubUsage.failed(usage.value, { live: usage.live, liveAt: usage.liveAt }, now)
+      return read.value
     })
     // Fills the local snapshot in the background. The quota gate keeps its own short read, so this slower call never
     // delays a request and can wait longer for the portal.
     const refreshSnapshot = Effect.fnUntraced(function* () {
-      const { apiKey } = yield* active()
-      if (!apiKey) return
-      const keyHash = SharedCache.fingerprint(apiKey)
-      if (usage.keyHash !== undefined && usage.keyHash !== keyHash) {
-        resetUsage()
-        yield* removeSnapshot()
-      }
-      const bound = usage.keyHash
-      const body = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
-        Effect.timeout("10 seconds"),
-        Effect.orElseSucceed(() => undefined),
+      yield* fetches.wait(
+        Effect.gen(function* () {
+          const { apiKey } = yield* active()
+          if (!apiKey) return
+          const keyHash = SharedCache.fingerprint(apiKey)
+          if (usage.keyHash !== undefined && usage.keyHash !== keyHash) {
+            resetUsage()
+            yield* removeSnapshot()
+          }
+          const bound = usage.keyHash
+          const body = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
+            Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
+            Effect.timeout("10 seconds"),
+            Effect.orElseSucceed(() => undefined),
+          )
+          const readAt = yield* Clock.currentTimeMillis
+          if (!body || usage.keyHash !== bound) {
+            // A failed background refresh keeps a recent live balance gating; after five minutes it fails open.
+            usage.live = GriphubUsage.stillLive({ live: usage.live, liveAt: usage.liveAt }, readAt)
+            return
+          }
+          usage.value = usageFrom(body)
+          usage.live = true
+          usage.liveAt = readAt
+          usage.balanceAt = readAt
+          usage.keyHash = keyHash
+          usage.at = readAt
+          yield* publishSoon()
+        }),
       )
-      const readAt = yield* Clock.currentTimeMillis
-      if (!body || usage.keyHash !== bound) {
-        // A failed background refresh keeps a recent live balance gating; after five minutes it fails open.
-        usage.live = GriphubUsage.stillLive({ live: usage.live, liveAt: usage.liveAt }, readAt)
-        return
-      }
-      usage.value = usageFrom(body)
-      usage.live = true
-      usage.liveAt = readAt
-      usage.balanceAt = readAt
-      usage.keyHash = keyHash
-      usage.at = readAt
-      yield* publishSoon()
     })
 
     yield* ctx.session.hook(
@@ -321,9 +348,8 @@ export const GriphubPlugin = define({
       { providerID },
     )
 
-    // Each step's invoice, accumulated per Session for the lifetime of the plugin. OpenCode reports reasoning and the
-    // cache counters separately from input/output, while the portal bills all of them.
-    const ledger = GriphubBudget.createLedger()
+    // Each step's invoice. OpenCode reports reasoning and the cache counters separately from input/output, while the
+    // portal bills all of them. Only the in-flight step map is kept: the local balance itself is the running total.
     const steps = new Map<string, { readonly sessionID: string; readonly model: Model.Ref }>()
     yield* ctx.event
       .subscribe({
@@ -331,9 +357,8 @@ export const GriphubPlugin = define({
       })
       .pipe(
         Stream.runForEach((event) =>
-          Effect.sync(() => {
+          Effect.gen(function* () {
             if (event.type === "session.deleted") {
-              ledger.delete(event.data.sessionID)
               for (const [id, step] of steps) {
                 if (step.sessionID === event.data.sessionID) steps.delete(id)
               }
@@ -362,10 +387,14 @@ export const GriphubPlugin = define({
               },
               usage.value?.discountRate,
             )
-            GriphubBudget.add(ledger, step.sessionID, credits)
             // Keep the short-lived balance honest between portal reads; `credits` is already the discounted invoice.
-            if (usage.value?.balance != null)
-              usage.value = { ...usage.value, balance: Math.max(0, usage.value.balance - credits) }
+            if (usage.value?.balance == null) return
+            usage.value = { ...usage.value, balance: Math.max(0, usage.value.balance - credits) }
+            // Writing per step would race the background refresh and rewrite the file constantly. Throttle the
+            // mirrored balance; publish itself ignores write failures, so a failed mirror never fails the step.
+            const now = yield* Clock.currentTimeMillis
+            if (!GriphubUsage.publishDue(publishedAt, now)) return
+            yield* publishSoon()
           }),
         ),
         Effect.forkScoped({ startImmediately: true }),

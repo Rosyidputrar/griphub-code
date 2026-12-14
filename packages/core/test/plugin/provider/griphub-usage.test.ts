@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test"
 import { NodeFileSystem } from "@effect/platform-node"
-import { Effect, FileSystem } from "effect"
+import { Deferred, Effect, Fiber, FileSystem, Option } from "effect"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { GriphubUsage } from "@opencode/core/plugin/provider/griphub-usage"
@@ -213,6 +213,72 @@ describe("griphub usage snapshot", () => {
       expect(GriphubUsage.cacheValid({ at: now - 1_000, now, keyHash: undefined, currentKeyHash: keyHash })).toBe(
         false,
       )
+    }),
+  )
+
+  it.effect("refuses to move a snapshot's updatedAt backwards", () =>
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem
+      const root = (yield* tmpdirScoped("griphub-usage-")).path
+      const directory = path.join(root, "griphub")
+      const target = path.join(directory, "usage.json")
+      const at = (now: string, balance: number) =>
+        GriphubUsage.snapshot({ now: Date.parse(now), keyHash, balanceAt, usage: { ...usage, balance }, models })
+      const stored = () => Effect.promise(() => Bun.file(target).json())
+
+      yield* GriphubUsage.write(files, { directory, snapshot: at("2026-12-14T04:00:00.000Z", 40) })
+      // A slower process finishing an older write must not overwrite the newer snapshot.
+      yield* GriphubUsage.write(files, { directory, snapshot: at("2026-12-14T03:00:00.000Z", 30) })
+      expect(yield* stored()).toMatchObject({ updatedAt: "2026-12-14T04:00:00.000Z", balance: 40 })
+
+      // Equal timestamps are also ignored so a duplicate publish cannot replace newer account fields.
+      yield* GriphubUsage.write(files, { directory, snapshot: at("2026-12-14T04:00:00.000Z", 25) })
+      expect(yield* stored()).toMatchObject({ updatedAt: "2026-12-14T04:00:00.000Z", balance: 40 })
+
+      yield* GriphubUsage.write(files, { directory, snapshot: at("2026-12-14T05:00:00.000Z", 50) })
+      expect(yield* stored()).toMatchObject({ updatedAt: "2026-12-14T05:00:00.000Z", balance: 50 })
+      expect(yield* GriphubUsage.restore(files, directory, keyHash)).toMatchObject({ balance: 50 })
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  )
+
+  it.effect("throttles a snapshot publish triggered by a balance decrement", () =>
+    Effect.sync(() => {
+      expect(GriphubUsage.publishDue(0, 123)).toBe(true)
+      expect(GriphubUsage.publishDue(1_000, 1_000 + GriphubUsage.PUBLISH_INTERVAL_MS - 1)).toBe(false)
+      expect(GriphubUsage.publishDue(1_000, 1_000 + GriphubUsage.PUBLISH_INTERVAL_MS)).toBe(true)
+    }),
+  )
+
+  it.effect("runs only one portal read while another is in flight", () =>
+    Effect.gen(function* () {
+      const gate = GriphubUsage.fetchGate()
+      const release = yield* Deferred.make<void>()
+      const started = yield* Deferred.make<void>()
+      let gets = 0
+      const first = yield* gate
+        .now(
+          Effect.gen(function* () {
+            gets++
+            yield* Deferred.succeed(started, undefined)
+            yield* Deferred.await(release)
+            return 1
+          }),
+        )
+        .pipe(Effect.forkChild({ startImmediately: true }))
+      yield* Deferred.await(started)
+
+      // A second caller must not start a GET while the first one holds the permit.
+      const second = yield* gate.now(
+        Effect.sync(() => {
+          gets++
+          return 2
+        }),
+      )
+      expect(Option.isNone(second)).toBe(true)
+
+      yield* Deferred.succeed(release, undefined)
+      expect(Option.getOrUndefined(yield* Fiber.join(first))).toBe(1)
+      expect(gets).toBe(1)
     }),
   )
 })

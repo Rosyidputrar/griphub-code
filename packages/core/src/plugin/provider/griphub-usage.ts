@@ -1,7 +1,7 @@
 export * as GriphubUsage from "./griphub-usage.js"
 
 import path from "path"
-import { Effect, FileSystem, Option, Schema } from "effect"
+import { Effect, FileSystem, Option, Schema, Semaphore } from "effect"
 import { GriphubBudget } from "./griphub-budget.js"
 
 /** The account usage the portal reports, reduced to what the local snapshot carries. */
@@ -53,6 +53,25 @@ export const cacheValid = (input: {
   readonly currentKeyHash: string
 }) => input.at !== 0 && input.now - input.at < 30_000 && sameAccount(input.keyHash, input.currentKeyHash)
 
+/**
+ * Keeps portal reads from overlapping. Background work waits for the permit; the request gate uses `now`, so it can
+ * fall back to its cached reading instead of queuing behind a slow background refresh.
+ */
+export const fetchGate = () => {
+  const permits = Semaphore.makeUnsafe(1)
+  return {
+    wait: <A, E, R>(self: Effect.Effect<A, E, R>) => permits.withPermit(self),
+    now: <A, E, R>(self: Effect.Effect<A, E, R>) => permits.withPermitsIfAvailable(1)(self),
+  }
+}
+
+/** Minimum interval between best-effort snapshot writes triggered by per-step balance decrements. */
+export const PUBLISH_INTERVAL_MS = 20_000
+
+/** Whether the local snapshot may be rewritten yet; `0` means nothing has been published in this process. */
+export const publishDue = (lastAt: number, now: number) =>
+  lastAt === 0 || now - lastAt >= PUBLISH_INTERVAL_MS
+
 /** The catalog fields the snapshot keeps. Unknown prices stay null so the file shape is stable. */
 export type CatalogModel = {
   readonly id: string
@@ -92,6 +111,7 @@ const encoder = new TextEncoder()
 
 // Only the account fields are read back: a previous file may be older than the current catalog.
 const Stored = Schema.Struct({
+  updatedAt: Schema.optional(Schema.NullOr(Schema.String)),
   keyHash: Schema.optional(Schema.NullOr(Schema.String)),
   balanceAt: Schema.optional(Schema.NullOr(Schema.String)),
   balance: Schema.optional(Schema.NullOr(Schema.Number)),
@@ -164,6 +184,16 @@ export const write = (fs: Files, input: { readonly directory: string; readonly s
   Effect.gen(function* () {
     yield* fs.makeDirectory(input.directory, { recursive: true })
     const target = path.join(input.directory, FILE)
+    // Best effort across processes: another process may have written a newer snapshot while this one was preparing
+    // its own. Re-reading just before the rename shrinks that window but cannot close it, so a later writer can still
+    // win between this check and the rename. Never move `updatedAt` backwards; the write itself stays atomic and 0600.
+    const previous = yield* fs.readFileString(target).pipe(Effect.orElseSucceed(() => undefined))
+    if (previous !== undefined) {
+      const stored = Option.getOrUndefined(decodeStored(previous))
+      const before = stored?.updatedAt ? Date.parse(stored.updatedAt) : Number.NaN
+      const after = Date.parse(input.snapshot.updatedAt)
+      if (Number.isFinite(before) && Number.isFinite(after) && before >= after) return
+    }
     const temporary = path.join(input.directory, `.${FILE}-${crypto.randomUUID()}.tmp`)
     yield* Effect.gen(function* () {
       const handle = yield* fs.open(temporary, { flag: "wx", mode: 0o600 })

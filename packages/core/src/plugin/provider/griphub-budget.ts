@@ -45,15 +45,3 @@ export function allows(remaining: number | null | undefined, required = minimumC
   if (typeof remaining !== "number" || !Number.isFinite(remaining)) return true
   return remaining >= required
 }
-
-/** Per-session credit totals for the lifetime of the plugin. */
-export type Ledger = ReadonlyMap<string, number>
-
-export const createLedger = (): Map<string, number> => new Map()
-
-export function add(ledger: Map<string, number>, sessionID: string, credits: number) {
-  ledger.set(sessionID, six((ledger.get(sessionID) ?? 0) + credits))
-  return ledger.get(sessionID) ?? 0
-}
-
-export const spent = (ledger: ReadonlyMap<string, number>, sessionID: string) => ledger.get(sessionID) ?? 0
