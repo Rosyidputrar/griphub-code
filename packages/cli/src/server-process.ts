@@ -18,7 +18,7 @@ import { RetainedImage } from "./services/retained-image"
 import { ServiceRegistration } from "./services/service-registration"
 import { RemoteTunnel } from "./services/remote-tunnel"
 import { WebUi } from "./services/web-ui"
-import { databasePath } from "./database-path"
+import { migrateDatabasePath } from "./database-path"
 
 export type Mode = "default" | "service" | "stdio"
 
@@ -113,7 +113,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
           pty: { handoff },
           simulation: truthy(process.env.OPENCODE_SIMULATE),
           database: {
-            path: databasePath(global.data),
+            path: migrateDatabasePath(global.data),
           },
           models: {
             url: process.env.OPENCODE_MODELS_URL,

@@ -125,7 +125,7 @@ type Catalog = {
 }
 
 export const GriphubPlugin = define({
-  id: "opencode.provider.griphub",
+  id: "griphub.provider.router",
   effect: Effect.fn(function* (ctx) {
     const cache = yield* SharedCache.Service
     const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)

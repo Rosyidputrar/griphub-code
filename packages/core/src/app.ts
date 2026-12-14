@@ -13,7 +13,7 @@ export class Service extends Context.Service<Service, Info>()("@opencode/App") {
 
 export function make(input: Partial<Info> = {}): Info {
   return {
-    name: input.name ?? "opencode",
+    name: input.name ?? "griphub",
     version: input.version ?? "unknown",
     channel: input.channel ?? "unknown",
   }
