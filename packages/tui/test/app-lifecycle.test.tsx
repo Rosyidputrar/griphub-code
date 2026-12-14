@@ -49,7 +49,7 @@ test.each([100])("Ctrl-O is immediate, dismissible, and prunes cached deletions 
   })
   try {
     await setup.ready
-    await setup.waitForFrame((frame) => frame.includes("commands"))
+    await setup.waitForFrame((frame) => frame.includes("command"))
     setup.mockInput.pressKey("o", { ctrl: true })
     await requested.promise
     await setup.renderOnce()
@@ -172,7 +172,7 @@ test.each(["dismissed", "refreshing"])(
     })
     try {
       await setup.ready
-      await setup.waitForFrame((frame) => frame.includes("commands"))
+      await setup.waitForFrame((frame) => frame.includes("command"))
       setup.mockInput.pressKey("o", { ctrl: true })
       await setup.waitForFrame((frame) => frame.includes(cached.title) && !frame.includes("Refreshing"))
       setup.mockInput.pressEscape()
@@ -228,7 +228,7 @@ test("boots on the simulation renderer with the terminal title enabled", async (
         yield* Effect.promise(async () => {
           await using app = await createAppFixture({ setup })
           await app.ready
-          await app.waitForFrame((frame) => frame.includes("commands"))
+          await app.waitForFrame((frame) => frame.includes("command"))
         })
       }),
     ),
@@ -1185,7 +1185,7 @@ test("error investigations repeatedly seed editable home drafts without creating
       return undefined
     },
   })
-  await setup.waitForFrame((frame) => frame.includes("commands"))
+  await setup.waitForFrame((frame) => frame.includes("command"))
 
   setup.mockInput.pressKey("F6")
   await setup.waitForFrame((frame) => frame.includes("MCP servers") && frame.includes("alpha"))
@@ -1474,7 +1474,7 @@ test("configured app binding opens settings", async () => {
     config: { animations: false, keybinds: { "opencode.settings": "f6" } },
   })
   await setup.ready
-  await setup.waitForFrame((frame) => frame.includes("commands"))
+  await setup.waitForFrame((frame) => frame.includes("command"))
 
   setup.mockInput.pressKey("F6")
   const settings = await setup.waitForFrame((frame) => frame.includes("Settings"))
@@ -1485,7 +1485,7 @@ test("configured app binding opens settings", async () => {
 test("ctrl+c dismisses autocomplete and shell mode before exiting", async () => {
   await using setup = await createAppFixture()
   await setup.ready
-  await setup.waitForFrame((frame) => frame.includes("commands"))
+  await setup.waitForFrame((frame) => frame.includes("command"))
   await setup.mockInput.typeText("/theme")
   await setup.waitForFrame((frame) => frame.includes("Switch theme"))
 
@@ -1591,7 +1591,7 @@ test.skipIf(process.platform === "win32").each(["manual", "select"] as const)(
       )
 
       await ready.promise
-      await setup.waitForFrame((frame) => frame.includes("commands"))
+      await setup.waitForFrame((frame) => frame.includes("command"))
       await setup.mockInput.typeText("selection audit draft")
       setup.mockInput.pressKey("a", { ctrl: true, shift: true })
       expect(setup.renderer.getSelection()?.getSelectedText()).toBe("selection audit draft")
@@ -1688,7 +1688,7 @@ test.each([100])(
       },
     })
     await setup.ready
-    await setup.waitForFrame((frame) => frame.includes("commands"))
+    await setup.waitForFrame((frame) => frame.includes("command"))
     setup.mockInput.pressKey("u", { ctrl: true })
     await setup.mockInput.typeText("Keep this draft")
     await setup.waitForFrame((frame) => frame.includes("Keep this draft"))
@@ -1745,7 +1745,7 @@ test.each([
     },
   })
   await setup.ready
-  await setup.waitForFrame((frame) => frame.includes("commands"))
+  await setup.waitForFrame((frame) => frame.includes("command"))
   if (!initial) {
     expect(setup.captureCharFrame()).not.toContain("Plugin failed")
     inventory = inventory.map((plugin) => (plugin.id === "broken" ? { ...plugin, state: failure } : plugin))

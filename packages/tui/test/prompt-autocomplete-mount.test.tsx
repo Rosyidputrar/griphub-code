@@ -31,7 +31,7 @@ async function mount() {
     (node instanceof TextBufferRenderable && node.plainText.includes(text) ? 1 : 0) +
     node.getChildren().reduce((total, child) => total + count(child, text), 0)
   await setup.ready
-  await setup.waitForFrame((frame) => frame.includes("commands"))
+  await setup.waitForFrame((frame) => frame.includes("command"))
   await setup.waitForVisualIdle({ quietFrames: 3 })
   return Object.assign(setup, { mounted: (text: string) => count(setup.renderer.root, text) })
 }

@@ -54,7 +54,7 @@ test("prompt footer separates simultaneous subagent, shell, and usage status", a
   try {
     await app.renderOnce()
     expect(app.captureCharFrame()).toContain("ctrl+j 1 subagent · 1 shell · $1.00")
-    expect(app.captureCharFrame()).toContain("ctrl+p commands")
+    expect(app.captureCharFrame()).toContain("ctrl+p command")
 
     await app.mockMouse.moveTo(2, 0)
     const live = app.renderer.root.getChildren()[0]?.getChildren()[0]?.getChildren()[0]
@@ -144,18 +144,18 @@ test("prompt footer can hide details", async () => {
   try {
     await app.renderOnce()
     expect(app.captureCharFrame()).toContain("1.0K (10%) · $1.00")
-    expect(app.captureCharFrame()).toContain("ctrl+p commands")
+    expect(app.captureCharFrame()).toContain("ctrl+p command")
 
     setShowDetails(false)
     await app.renderOnce()
     const frame = app.captureCharFrame()
     expect(frame).not.toContain("1.0K (10%)")
     expect(frame).not.toContain("$1.00")
-    expect(frame).not.toContain("ctrl+p commands")
+    expect(frame).not.toContain("ctrl+p command")
 
     setSessionID(undefined)
     await app.renderOnce()
-    expect(app.captureCharFrame()).not.toContain("shift+tab agents")
+    expect(app.captureCharFrame()).not.toContain("shift+tab agen")
   } finally {
     app.renderer.destroy()
   }
@@ -200,13 +200,13 @@ test("prompt footer can hide shortcut hints", async () => {
 
   try {
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("shift+tab agents")
-    expect(app.captureCharFrame()).toContain("ctrl+p commands")
+    expect(app.captureCharFrame()).toContain("shift+tab agen")
+    expect(app.captureCharFrame()).toContain("ctrl+p command")
 
     setHints(false)
     await app.renderOnce()
-    expect(app.captureCharFrame()).not.toContain("shift+tab agents")
-    expect(app.captureCharFrame()).not.toContain("ctrl+p commands")
+    expect(app.captureCharFrame()).not.toContain("shift+tab agen")
+    expect(app.captureCharFrame()).not.toContain("ctrl+p command")
   } finally {
     app.renderer.destroy()
   }

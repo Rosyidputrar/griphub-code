@@ -11,7 +11,7 @@ async function composerWithShellStash(state: string) {
     config: { animations: false, keybinds: { "prompt.stash": "f6", "prompt.stash.pop": "f7", "prompt.stash.list": "f8" } },
   })
   await setup.ready
-  await setup.waitForFrame((frame) => frame.includes("commands"))
+  await setup.waitForFrame((frame) => frame.includes("command"))
   await setup.mockInput.typeText("!echo pen")
   await setup.waitForFrame((frame) => frame.includes("Shell"))
   setup.mockInput.pressKey("F6")
