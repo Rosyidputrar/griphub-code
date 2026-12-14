@@ -172,7 +172,7 @@ describe("run entry body", () => {
         kind: "diff",
         items: [
           {
-            title: "# Edited src/a.ts",
+            title: "# Diedit src/a.ts",
             diff: "@@ -1 +1 @@\n-old\n+new\n",
             file: "src/a.ts",
           },
@@ -202,7 +202,7 @@ describe("run entry body", () => {
         kind: "diff",
         items: [
           {
-            title: "# Patched src/a.ts",
+            title: "# Ditambal src/a.ts",
             diff: "@@ -1 +1 @@\n-old\n+new\n",
             file: "src/a.ts",
             deletions: 0,
@@ -517,7 +517,7 @@ describe("run entry body", () => {
       ),
     ).toEqual({
       type: "text",
-      content: "~ Patched src/a.ts",
+      content: "~ Ditambal src/a.ts",
     })
   })
 
@@ -549,7 +549,7 @@ describe("run entry body", () => {
       ),
     ).toEqual({
       type: "text",
-      content: "+ Created README-demo.md",
+      content: "+ Dibuat README-demo.md",
     })
   })
 

@@ -55,7 +55,7 @@ export function DialogSkill(props: DialogSkillProps) {
 
   return (
     <DialogSelect
-      title="Skills"
+      title="Skill"
       options={options()}
       renderFilter={!showError() && !skills.loading}
       locked={showError() || skills.loading}
@@ -63,7 +63,7 @@ export function DialogSkill(props: DialogSkillProps) {
         <Switch
           fallback={
             <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-              <text fg={theme.text.muted}>No skills available</text>
+              <text fg={theme.text.muted}>Belum ada skill</text>
             </box>
           }
         >
@@ -73,7 +73,7 @@ export function DialogSkill(props: DialogSkillProps) {
                 Could not load skills
               </text>
               <text fg={theme.text.muted}>{errorMessage(loadError())}</text>
-              <text fg={theme.text.muted}>Close and reopen Skills to try again.</text>
+              <text fg={theme.text.muted}>Tutup dan buka lagi Skill untuk mencoba.</text>
             </box>
           </Match>
           <Match when={skills.loading}>
@@ -85,7 +85,7 @@ export function DialogSkill(props: DialogSkillProps) {
       }
       noMatchView={
         <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-          <text fg={theme.text.muted}>No skills found</text>
+          <text fg={theme.text.muted}>Skill tidak ditemukan</text>
         </box>
       }
     />
