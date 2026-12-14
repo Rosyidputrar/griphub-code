@@ -93,7 +93,7 @@ function ReminderAlignmentFixture() {
       <box paddingLeft={3}>
         <text>Switched variant to medium</text>
       </box>
-      <InlineToolRow icon="◈" complete={true} pending="Notice">
+      <InlineToolRow icon="◈" complete={true} pending="Pemberitahuan">
         Instructions updated
       </InlineToolRow>
     </box>

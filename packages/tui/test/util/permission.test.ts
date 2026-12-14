@@ -16,7 +16,7 @@ test("preserves permission roots and self-contained metadata", () => {
   })
   expect(permissionPresentation({ action: "websearch", resources: [], metadata: { query: "releases" } })).toMatchObject(
     {
-      title: 'Web Search "releases"',
+      title: 'Pencarian web "releases"',
       lines: ["Query: releases"],
     },
   )

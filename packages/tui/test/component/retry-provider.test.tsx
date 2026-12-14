@@ -15,7 +15,7 @@ async function fixture() {
   const provider = new RetryProviderRenderable(app.renderer, {
     value: { id: "call-1", provider: "exa", running: true },
   })
-  text.add("Web Search via ")
+  text.add("Pencarian web via ")
   text.add(provider)
   text.add(' "query"')
   app.renderer.root.add(text)
@@ -47,18 +47,18 @@ test("only an already-painted running call starts a provider transition", async 
   // Updates before the first paint are not a visible retry.
   app.provider.value = { id: "call-1", provider: "parallel", running: true }
   await app.renderOnce()
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Parallel "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Parallel "query"')
   expect(app.tickers()).toBe(0)
   app.provider.value = { id: "call-1", provider: "parallel", running: true }
   app.provider.value = { id: "call-1", provider: "parallel", running: false }
   app.provider.value = { id: "call-1", provider: "tavily", running: false }
   await app.renderOnce()
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Tavily "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Tavily "query"')
   expect(app.tickers()).toBe(0)
   // A new invocation/history view must not animate from the previous call's label.
   app.provider.value = { id: "call-2", provider: "exa", running: true }
   await app.renderOnce()
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Exa "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Exa "query"')
   expect(app.tickers()).toBe(0)
 })
 
@@ -76,7 +76,7 @@ test("fades only the provider, changes width while invisible, and settles withou
   expect(middle.find((span) => span.text.includes("Exa"))?.fg.toInts()).not.toEqual(
     initial.lines[0].spans[0].fg.toInts(),
   )
-  expect(middle.find((span) => span.text.includes("Web Search"))?.fg.toInts()).toEqual(
+  expect(middle.find((span) => span.text.includes("Pencarian web"))?.fg.toInts()).toEqual(
     initial.lines[0].spans[0].fg.toInts(),
   )
   expect(middle.find((span) => span.text.includes("query"))?.fg.toInts()).toEqual(initial.lines[0].spans[0].fg.toInts())
@@ -88,10 +88,10 @@ test("fades only the provider, changes width while invisible, and settles withou
   await app.step(30)
   const moving = app.captureCharFrame().indexOf('"query"')
   expect(moving).toBeGreaterThan(before)
-  expect(moving).toBeLessThan("Web Search via Parallel ".length)
+  expect(moving).toBeLessThan("Pencarian web via Parallel ".length)
   await app.step(30)
   await app.step(80)
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Parallel "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Parallel "query"')
   expect(app.captureSpans().lines[0].spans[0].fg.toInts()).toEqual(initial.lines[0].spans[0].fg.toInts())
   expect(app.tickers()).toBe(0)
 })
@@ -105,7 +105,7 @@ test("coalesces rapid fallbacks and does not restart on completion", async () =>
   app.provider.value = { id: "call-1", provider: "firecrawl", running: true }
   app.provider.value = { id: "call-1", provider: "firecrawl", running: false }
   await app.step(180)
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Firecrawl "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Firecrawl "query"')
   expect(app.tickers()).toBe(0)
 })
 
@@ -120,7 +120,7 @@ test("retargets a fading-in provider without flashing back to full brightness", 
   await app.renderOnce()
   expect(app.captureSpans()).toEqual(middle)
   await app.step(220)
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Tavily "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Tavily "query"')
   expect(app.tickers()).toBe(0)
 })
 
@@ -131,11 +131,11 @@ test("disabling animations settles immediately and recursive destruction release
   await app.renderOnce()
   app.provider.enabled = false
   await app.renderOnce()
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Parallel "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Parallel "query"')
   expect(app.tickers()).toBe(0)
   app.provider.value = { id: "call-1", provider: "exa", running: true }
   await app.renderOnce()
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Exa "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Exa "query"')
   expect(app.tickers()).toBe(0)
   app.provider.enabled = true
   app.provider.value = { id: "call-1", provider: "tavily", running: true }
@@ -154,7 +154,7 @@ test("a hidden first paint does not arm the transition", async () => {
   expect(app.tickers()).toBe(0)
   app.text.visible = true
   await app.renderOnce()
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Parallel "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Parallel "query"')
   expect(app.tickers()).toBe(0)
   app.provider.value = { id: "call-1", provider: "tavily", running: true }
   expect(app.tickers()).toBe(1)
@@ -169,7 +169,7 @@ test("offscreen and ancestor-clipped rows show the latest provider on entry, wit
   expect(app.tickers()).toBe(0)
   app.text.top = 0
   await app.renderOnce()
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Parallel "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Parallel "query"')
   const clip = new BoxRenderable(app.renderer, { width: 50, height: 1, overflow: "hidden" })
   app.renderer.root.remove(app.text)
   clip.add(app.text)
@@ -181,7 +181,7 @@ test("offscreen and ancestor-clipped rows show the latest provider on entry, wit
   expect(app.tickers()).toBe(0)
   app.text.top = 0
   await app.renderOnce()
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Tavily "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Tavily "query"')
   expect(app.tickers()).toBe(0)
 })
 
@@ -199,7 +199,7 @@ test("a transition settles when hidden and waits for a new paint before animatin
   app.provider.value = { id: "call-1", provider: "tavily", running: true }
   expect(app.tickers()).toBe(0)
   await app.renderOnce()
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Tavily "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Tavily "query"')
   app.provider.value = { id: "call-1", provider: "exa", running: true }
   expect(app.tickers()).toBe(1)
   app.text.top = 4
@@ -209,7 +209,7 @@ test("a transition settles when hidden and waits for a new paint before animatin
   expect(app.tickers()).toBe(0)
   app.text.top = 0
   await app.renderOnce()
-  expect(app.captureCharFrame().trim()).toBe('Web Search via Exa "query"')
+  expect(app.captureCharFrame().trim()).toBe('Pencarian web via Exa "query"')
   expect(app.tickers()).toBe(0)
 })
 
@@ -221,7 +221,7 @@ test("Solid unmount releases a running transition and its frame listener", async
     () => (
       <Show when={visible()}>
         <text fg="#eeeeee">
-          Web Search via <RetryProvider value={{ id: "call", provider: provider(), running: true }} enabled={true} />
+          Pencarian web via <RetryProvider value={{ id: "call", provider: provider(), running: true }} enabled={true} />
         </text>
       </Show>
     ),
@@ -251,12 +251,12 @@ test("the Solid inline span inherits colors and wraps like ordinary text after a
     () => (
       <box width={24}>
         <text fg="#222222" bg="#eeeeee">
-          Web Search via{" "}
+          Pencarian web via{" "}
           <RetryProvider value={{ id: "call", provider: provider(), running: running() }} enabled={true} /> "a longer
           query"
         </text>
         <text fg="#222222" bg="#eeeeee">
-          Web Search via 日本語 "a longer query"
+          Pencarian web via 日本語 "a longer query"
         </text>
       </box>
     ),
