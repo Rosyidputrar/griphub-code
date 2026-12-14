@@ -142,7 +142,9 @@ export function DialogShellOutput(props: { shell: ShellInfo; location: LocationR
             </text>
           }
         >
-          <text fg={theme.text.muted}>{status()}</text>
+          <text fg={theme.text.muted} flexShrink={0}>
+            {status()}
+          </text>
         </DialogHeader>
       }
       footer={{

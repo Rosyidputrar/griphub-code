@@ -77,13 +77,13 @@ test("searches settings globally and opens the matching setting", async () => {
 
   try {
     await app.waitForFrame((frame) => frame.includes("New session"))
-    expect(app.captureCharFrame()).not.toContain("Animations")
+    expect(app.captureCharFrame()).not.toContain("Animasi")
     await app.waitFor(() => app.renderer.currentFocusedEditor instanceof InputRenderable)
 
     app.mockInput.pressArrow("down")
-    for (const key of "image preview") app.mockInput.pressKey(key)
+    for (const key of "pratinjau gambar") app.mockInput.pressKey(key)
     app.mockInput.pressEnter()
-    await app.waitForFrame((frame) => frame.includes("Settings") && frame.includes("Image previews"))
+    await app.waitForFrame((frame) => frame.includes("Pengaturan") && frame.includes("Pratinjau gambar"))
     app.mockInput.pressEnter()
     await app.waitFor(() => current.prompt?.image_preview === true)
   } finally {

@@ -11,7 +11,7 @@ import { DataProvider, useData } from "../../../src/context/data"
 import { Keymap } from "../../../src/context/keymap"
 import { LocationProvider, useLocation } from "../../../src/context/location"
 import { ThemeProvider } from "../../../src/context/theme"
-import { DialogProvider, useDialog } from "../../../src/ui/dialog"
+import { DIALOG_INSET, DialogProvider, dialogWidthFor, useDialog } from "../../../src/ui/dialog"
 import { Toast, ToastProvider } from "../../../src/ui/toast"
 import { emptyThemeSource } from "../../fixture/fixture"
 import { createApi, createEventStream, createFetch, json } from "../../fixture/tui-client"
@@ -726,14 +726,19 @@ async function renderOAuth(input: {
 const GOOGLE_NOTICE =
   "Requests on your Google AI Ultra plan follow Google's Unpaid Services Terms: Google logs prompts, code and responses to improve its models, including through human review. https://ai.google.dev/gemini-api/terms#unpaid-services"
 
-// The full notice wraps at spaces; the URL may break after a hyphen, so only its ends are pinned.
+function wrap(frame: string) {
+  return frame.replace(/\s+/g, " ")
+}
+
+// The notice wraps to the dialog width, so join the rendered rows before matching either the prose
+// or the URL. The compact form proves the whole link survives wrapping.
 function expectFullNotice(frame: string) {
-  const text = frame.replace(/\s+/g, " ")
+  const text = wrap(frame)
   expect(text).toContain(
     "Requests on your Google AI Ultra plan follow Google's Unpaid Services Terms: Google logs prompts, code and responses to improve its models, including through human review.",
   )
-  expect(text).toContain("https://ai.google.dev/gemini")
-  expect(text).toContain("terms#unpaid-services")
+  const compact = frame.replace(/\s+/g, "")
+  expect(compact).toContain("https://ai.google.dev/gemini-api/terms#unpaid-services")
 }
 
 test("wraps the full sign-in notice and keeps the paste prompt whole", async () => {
@@ -744,7 +749,10 @@ test("wraps the full sign-in notice and keeps the paste prompt whole", async () 
     ]) {
       await using fixture = await renderOAuth({ paste: true, notice: GOOGLE_NOTICE, newDesigns, ...size })
       const frame = await fixture.app.waitForFrame(
-        (frame) => frame.includes("Redirect URL") && frame.includes("Unpaid Services Terms") && /submit/i.test(frame),
+        (frame) =>
+          wrap(frame).includes("Redirect URL") &&
+          wrap(frame).includes("Unpaid Services Terms") &&
+          /submit/i.test(frame),
       )
 
       expectFullNotice(frame)
@@ -768,7 +776,7 @@ test("fits the wrapped notice, url, field and submit at 60x20 with tight spacing
       height: 20,
     })
     const frame = await fixture.app.waitForFrame(
-      (frame) => frame.includes("Redirect URL") && frame.includes("human review") && /submit/i.test(frame),
+      (frame) => wrap(frame).includes("Redirect URL") && wrap(frame).includes("human review") && /submit/i.test(frame),
     )
 
     expectFullNotice(frame)
@@ -786,7 +794,9 @@ test("needs 19 rows at 60 columns to show the field and submit", async () => {
   expect(frame).toMatch(/submit/i)
 
   await using short = await renderOAuth({ paste: true, notice: GOOGLE_NOTICE, newDesigns: true, width: 60, height: 18 })
-  const clipped = await short.app.waitForFrame((frame) => frame.includes("Redirect URL") && frame.includes("human review"))
+  const clipped = await short.app.waitForFrame(
+    (frame) => frame.includes("Redirect URL") && frame.includes("human review"),
+  )
   expect(clipped).not.toMatch(/submit/i)
 })
 
@@ -835,8 +845,9 @@ test("caps the long Google authorize link at two rows while the prompt stays who
       expect(rows[first + 2]?.trim()).toBe("")
       // Only the two capped rows are drawn; the rest of the URL stays in the copy, open and hyperlink actions.
       expect(frame).not.toContain("nonce=")
-      expect(rows[first].trim().length).toBeLessThanOrEqual(54)
-      expect(rows[first + 1].trim().length).toBeLessThanOrEqual(54)
+      const width = dialogWidthFor("medium", size.width) - DIALOG_INSET * 2
+      expect(rows[first].trim().length).toBeLessThanOrEqual(width)
+      expect(rows[first + 1].trim().length).toBeLessThanOrEqual(width)
       expect(frame).toContain("Redirect URL")
       expect(frame).toMatch(/submit/i)
     }
