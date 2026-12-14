@@ -144,15 +144,102 @@ describe("updater service without an update feed", () => {
   }, 30_000)
 })
 
+describe("updater service with an opt-in feed", () => {
+  const feed = "https://feed.example/update"
+  const reject = (result: { value: Error; spawnCalls: number; commands: string[][] }) => {
+    expect(result.value.message).toContain("Feed pembaruan griphub belum tersedia")
+    expect(result.spawnCalls).toBe(0)
+    expect(result.commands).toEqual([])
+  }
+
+  test("rejects the upstream OpenCode package before spawning", async () => {
+    const result = await realUpdater(
+      feed,
+      (updater) => updater.upgrade("npm", "9.9.9").pipe(Effect.flip),
+      () => ({ version: "9.9.9", metadata: { package: "opencode" } }),
+    )
+    reject(result)
+    expect(result.value.message).toContain('"opencode"')
+  }, 30_000)
+
+  test("rejects an arbitrary feed package before spawning", async () => {
+    const result = await realUpdater(
+      feed,
+      (updater) => updater.upgrade("npm", "9.9.9").pipe(Effect.flip),
+      () => ({ version: "9.9.9", metadata: { package: "evil-pkg" } }),
+    )
+    reject(result)
+    expect(result.value.message).toContain('"evil-pkg"')
+  }, 30_000)
+
+  test("fails when the feed does not publish its own package", async () => {
+    const missing = await realUpdater(
+      feed,
+      (updater) => updater.upgrade("npm", "9.9.9").pipe(Effect.flip),
+      () => ({ version: "9.9.9" }),
+    )
+    reject(missing)
+    const empty = await realUpdater(
+      feed,
+      (updater) => updater.upgrade("npm", "9.9.9").pipe(Effect.flip),
+      () => ({}),
+    )
+    reject(empty)
+  }, 30_000)
+
+  test("fails for brew and winget when the feed has no griphub package", async () => {
+    const result = await realUpdater(
+      feed,
+      (updater) =>
+        Effect.all(
+          [updater.upgrade("brew", "9.9.9").pipe(Effect.flip), updater.upgrade("winget", "9.9.9").pipe(Effect.flip)],
+          { concurrency: 1 },
+        ),
+      () => ({ version: "9.9.9" }),
+    )
+    expect(result.value).toHaveLength(2)
+    result.value.forEach((error) => expect(error.message).toContain("Feed pembaruan griphub belum tersedia"))
+    expect(result.spawnCalls).toBe(0)
+    expect(result.commands).toEqual([])
+  }, 30_000)
+
+  test("fails the curl method without fetching the upstream installer", async () => {
+    const result = await realUpdater(feed, (updater) => updater.upgrade("curl", "9.9.9").pipe(Effect.flip))
+    expect(result.value.message).toContain("never downloads or runs the OpenCode install script")
+    expect(result.fetchCalls).toBe(0)
+    expect(result.spawnCalls).toBe(0)
+    expect(result.commands).toEqual([])
+  }, 30_000)
+
+  test("installs a griphub-owned npm package from the feed", async () => {
+    const result = await realUpdater(
+      feed,
+      (updater) => updater.upgrade("npm", "9.9.9").pipe(Effect.flip),
+      () => ({ version: "9.9.9", metadata: { package: "griphub-code" } }),
+    )
+    expect(result.commands).toHaveLength(1)
+    expect(result.commands[0]).toContain("--allow-scripts=griphub-code")
+    expect(result.commands[0]).toContain("griphub-code@9.9.9")
+    expect(result.spawnCalls).toBe(0)
+  }, 30_000)
+})
+
 async function realUpdater<T>(
   feed: string | undefined,
   body: (updater: Updater.Interface) => Effect.Effect<T, unknown>,
+  respond: (url: string) => unknown = () => ({ version: "9.9.9", metadata: { package: "griphub" } }),
 ) {
   const root = await mkdtemp(path.join(os.tmpdir(), "opencode-updater-real-"))
   const saved = process.env.GRIPHUB_UPDATE_FEED
   if (feed === undefined) delete process.env.GRIPHUB_UPDATE_FEED
   else process.env.GRIPHUB_UPDATE_FEED = feed
-  const fetchSpy = spyOn(globalThis, "fetch")
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: string | URL | Request) =>
+        Response.json(respond(input instanceof Request ? input.url : input.toString())),
+      { preconnect: fetch.preconnect },
+    ),
+  )
   const spawnSpy = spyOn(Bun, "spawn")
   const commands: string[][] = []
   try {

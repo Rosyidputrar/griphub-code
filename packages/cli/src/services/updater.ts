@@ -59,10 +59,13 @@ const installNames: Record<Method, string> = {
   winget: "WinGet",
 }
 
-const wingetPackage = "Anomaly.OpenCode"
-const wingetArgs = [
+// The opt-in feed may only publish griphub-owned packages. Upstream OpenCode packages (and anything else the feed
+// names) would overwrite this build, so validate the name before any package manager runs.
+const griphubPackage = /^griphub($|[-/])/i
+
+const wingetArgs = (packageName: string) => [
   "--id",
-  wingetPackage,
+  packageName,
   "--exact",
   "--source",
   "winget",
@@ -76,6 +79,26 @@ function updatesUnavailable() {
     detail:
       "This build has no update feed configured, so it does not contact the OpenCode update service or run its installer.",
     retry: "Reinstall griphub code from the source that provided this build.",
+  })
+}
+
+// The upstream installer replaces the running copy with OpenCode, so this build never runs it.
+function installerDisabled() {
+  return new UpgradeError({
+    title: "The OpenCode installer is not used for griphub code",
+    detail:
+      "griphub code never downloads or runs the OpenCode install script, because it would replace this build with upstream OpenCode.",
+    retry: "Update griphub code with the package manager or archive that provided this build.",
+  })
+}
+
+function feedPackageUnavailable(method: Method, offered?: string) {
+  return new UpgradeError({
+    title: "Feed pembaruan griphub belum tersedia",
+    detail: offered
+      ? `Feed pembaruan griphub belum tersedia untuk ${installNames[method]}: feed menawarkan paket "${offered}", bukan paket griphub. Upstream OpenCode dan paket arbitrer tidak dipasang.`
+      : `Feed pembaruan griphub belum tersedia untuk ${installNames[method]}: feed tidak menyediakan paket griphub sendiri. Upstream OpenCode dan paket arbitrer tidak dipasang.`,
+    retry: "Arahkan GRIPHUB_UPDATE_FEED ke feed yang menerbitkan paket griphub, atau instal ulang dari sumber resmi.",
   })
 }
 
@@ -172,12 +195,13 @@ const make = Effect.gen(function* () {
     if (Object.values(manifest.bin ?? {}).some((bin) => path.resolve(directory, bin) === executable))
       return manifest.name
   }).pipe(Effect.orElseSucceed(() => undefined))
-  // "opencode" is Homebrew Core's formula; the others are published to anomalyco/tap.
-  const installedFormula = ["opencode", "opencode-beta", "opencode-v2"].find((name) =>
-    executable.includes(`${path.sep}Cellar${path.sep}${name}${path.sep}`),
-  )
-  // WinGet extracts portable packages into a directory named after the package identifier.
-  const installedWinget = /[\\/]winget[\\/]packages[\\/]anomaly\.opencode_/i.test(executable)
+  // Only a griphub-owned Homebrew formula may own the running binary; upstream formulas are left alone.
+  const formula = executable.match(/[\\/]Cellar[\\/]([^\\/]+?)[\\/]/)?.[1]
+  const installedFormula = formula && griphubPackage.test(formula) ? formula : undefined
+  // WinGet extracts portable packages into a directory named after the package identifier. Only griphub's own
+  // package may own the running binary; an upstream WinGet install is left alone.
+  const wingetInstall = executable.match(/[\\/]winget[\\/]packages[\\/]([^\\/]+?)_/i)?.[1]
+  const installedWinget = wingetInstall !== undefined && griphubPackage.test(wingetInstall)
   // Volta packages (tools/image/packages) and mise's npm backend (installs/npm-<name>) keep their own record of the
   // installed version, so updating the copy in place would leave it stale. npm globals under a Volta or mise Node
   // (tools/image/node, installs/node) are ordinary npm installs.
@@ -248,22 +272,6 @@ const make = Effect.gen(function* () {
   )
   const curlBinary = yield* fs.realPath(curlPath).pipe(Effect.orElseSucceed(() => curlPath))
 
-  // On Windows a bare `bash` may be the WSL launcher, which cannot run the installer against Windows paths.
-  const installerBash = Effect.fnUntraced(function* () {
-    if (process.platform !== "win32") return "bash"
-    if (process.env.OPENCODE_GIT_BASH_PATH) return process.env.OPENCODE_GIT_BASH_PATH
-    const git = yield* exec(["git", "--exec-path"]).pipe(Effect.orElseSucceed(() => undefined))
-    const bash = git?.code === 0 ? path.resolve(git.stdout.trim(), "..", "..", "..", "bin", "bash.exe") : undefined
-    if (bash && (yield* fs.exists(bash).pipe(Effect.orElseSucceed(() => false)))) return bash
-    return yield* Effect.fail(
-      new UpgradeError({
-        title: "Git Bash is required to update OpenCode",
-        detail: "The OpenCode installer runs with Git Bash on Windows, and it was not found.",
-        retry: "Install Git for Windows or set OPENCODE_GIT_BASH_PATH, then run opencode upgrade again.",
-      }),
-    )
-  })
-
   const method = Effect.fnUntraced(function* () {
     if (executable === curlBinary) return "curl"
     if (installedFormula) return "brew"
@@ -298,7 +306,8 @@ const make = Effect.gen(function* () {
   })
 
   const removalCommand = (method: Method) => {
-    if (method === "winget") return ["winget", "uninstall", ...wingetArgs]
+    if (method === "winget")
+      return wingetInstall ? ["winget", "uninstall", ...wingetArgs(wingetInstall)] : undefined
     if (method === "curl" || method === "brew" || !installedPackage) return undefined
     const commands = {
       npm: [npm, "uninstall", "--global", ...npmPrefixArgs, installedPackage],
@@ -329,15 +338,12 @@ const make = Effect.gen(function* () {
     // Fail closed before any network request when no feed is configured.
     if (!updateFeed) return yield* Effect.fail(updatesUnavailable())
     const feed = updateFeed
-    const distribution = method === "brew" ? "homebrew" : "npm"
-    // Homebrew Core builds its formula on its own schedule, so the tap release does not describe it.
-    const core = method === "brew" && installedFormula === "opencode"
+    // Homebrew and WinGet have their own feed endpoints. Upstream formula and package indexes are never consulted.
+    const distribution = method === "brew" ? "homebrew" : method === "winget" ? "winget" : "npm"
     const response = yield* Effect.tryPromise({
       try: (signal) =>
         fetch(
-          core
-            ? "https://formulae.brew.sh/api/formula/opencode.json"
-            : `${feed}/api/${encodeURIComponent(channel)}/${encodeURIComponent(OPENCODE_ARTIFACT)}/${distribution}?current=${encodeURIComponent(OPENCODE_VERSION)}`,
+          `${feed}/api/${encodeURIComponent(channel)}/${encodeURIComponent(OPENCODE_ARTIFACT)}/${distribution}?current=${encodeURIComponent(OPENCODE_VERSION)}`,
           {
             signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
           },
@@ -360,65 +366,31 @@ const make = Effect.gen(function* () {
           retry: "Try again in a few minutes.",
         }),
       )
-    const data: { version?: string; metadata?: { package?: string }; versions?: { stable?: string } } =
-      yield* Effect.tryPromise({
-        try: () => response.json(),
-        catch: (cause) =>
-          new UpgradeError(
-            {
-              title: "Could not read the OpenCode update information",
-              detail: errorDetail(cause),
-              retry: "Try again in a few minutes.",
-            },
-            { cause },
-          ),
-      })
-    const version = core ? data.versions?.stable : data.version
-    const packageName = core ? "opencode" : data.metadata?.package
-    if (!version || !packageName)
-      return yield* Effect.fail(
-        new UpgradeError({
-          title: "Could not read the OpenCode update information",
-          detail: "The update service returned incomplete release information.",
-          retry: "Try again in a few minutes.",
-        }),
-      )
-    return { package: packageName, version }
-  })
-
-  // WinGet moderates every submission, so only its own index knows which release it can install.
-  const wingetVersion = Effect.fnUntraced(function* () {
-    const failure = (detail: string, cause?: unknown) =>
-      new UpgradeError(
-        {
-          title: "Could not check for OpenCode updates",
-          detail,
-          command: ["winget", "search", ...wingetArgs].join(" "),
-          retry: "Fix the issue above, then run opencode upgrade again.",
-        },
-        cause === undefined ? undefined : { cause },
-      )
-    const result = yield* exec(["winget", "search", ...wingetArgs], "1 minute").pipe(
-      Effect.mapError((cause) => failure(errorDetail(cause), cause)),
-    )
-    // Column headers are localized, but the result row always lists the identifier followed by the version.
-    const version = result.stdout
-      .split(/\r?\n|\r/)
-      .map((line) => line.trim().split(/\s+/))
-      .flatMap((tokens) => {
-        const index = tokens.findIndex((token) => token.toLowerCase() === wingetPackage.toLowerCase())
-        return index === -1 ? [] : tokens.slice(index + 1, index + 2)
-      })
-      .find((token) => parseReleaseVersion(token))
-    if (result.code !== 0 || !version) return yield* Effect.fail(failure(resultDetail(result)))
-    return version
+    const data: { version?: string; metadata?: { package?: string } } = yield* Effect.tryPromise({
+      try: () => response.json(),
+      catch: (cause) =>
+        new UpgradeError(
+          {
+            title: "Could not read the OpenCode update information",
+            detail: errorDetail(cause),
+            retry: "Try again in a few minutes.",
+          },
+          { cause },
+        ),
+    })
+    const packageName = data.metadata?.package
+    if (!data.version || !packageName || !griphubPackage.test(packageName))
+      return yield* Effect.fail(feedPackageUnavailable(method ?? "npm", packageName))
+    return { package: packageName, version: data.version }
   })
 
   const latest = (selected?: Method) =>
     updateFeed
       ? (selected ? Effect.succeed(selected) : method()).pipe(
           Effect.flatMap((method) =>
-            method === "winget" ? wingetVersion() : release(method).pipe(Effect.map((data) => data.version)),
+            method === "curl"
+              ? Effect.fail(installerDisabled())
+              : release(method).pipe(Effect.map((data) => data.version)),
           ),
         )
       : Effect.fail(updatesUnavailable())
@@ -503,13 +475,11 @@ const make = Effect.gen(function* () {
     if (!parseReleaseVersion(input)) return yield* Effect.fail(new Error(`Invalid version: ${input}`))
     // Explicit upgrades are also offline without a feed: never run the package manager or installer.
     if (!updateFeed) return yield* Effect.fail(updatesUnavailable())
+    // The upstream installer would replace griphub code with OpenCode, so the curl path never runs it.
+    if (method === "curl") return yield* Effect.fail(installerDisabled())
     const version = input.trim().replace(/^v/, "")
-    const packageName =
-      method === "winget"
-        ? wingetPackage
-        : method === "brew" && installedFormula === "opencode"
-          ? "opencode"
-          : (yield* release(method)).package
+    // release() validates that the feed publishes a griphub-owned package for this method.
+    const packageName = (yield* release(method)).package
     const target = `${packageName}@${version}`
     if (installedPackage && packageName !== installedPackage && (method === "pnpm" || method === "yarn")) {
       return yield* Effect.fail(new Error(`Reinstall ${target} with ${method} to migrate from ${installedPackage}.`))
@@ -537,8 +507,7 @@ const make = Effect.gen(function* () {
     }
     yield* Effect.scoped(
       Effect.gen(function* () {
-        // Other OpenCode processes may be installing at the same time. Wait longer than the
-        // slowest install (curl runs two 5-minute commands).
+        // Other OpenCode processes may be installing at the same time. Wait longer than the slowest install.
         yield* flock.acquire("cli-upgrade", undefined, { timeoutMs: Duration.toMillis("15 minutes") })
         if (method === "bun") {
           // Bun does not prune old versions from its shared package cache.
@@ -553,28 +522,6 @@ const make = Effect.gen(function* () {
             }),
           )
         }
-        if (method === "curl") {
-          const bash = yield* installerBash()
-          yield* fs.makeDirectory(global.cache, { recursive: true })
-          const directory = yield* temporaryDirectory("update-")
-          const installer = path.join(directory, "install")
-          yield* runUpgrade({
-            method,
-            command: ["curl", "-fsSL", "-o", installer, "https://opencode.ai/v2/install"],
-            displayCommand: ["curl", "-fsSL", "https://opencode.ai/v2/install"],
-            title: "Could not download the OpenCode installer",
-            retry: "Check your network, then run opencode upgrade again.",
-          })
-          return yield* retaining(
-            method,
-            runUpgrade({
-              method,
-              command: [bash, installer, "--version", version, "--no-modify-path"],
-              displayCommand: ["opencode", "upgrade", version, "--method", "curl"],
-              title: "The OpenCode installer failed",
-            }),
-          )
-        }
         if (method === "brew") return yield* runUpgrade({ method, command: ["brew", "upgrade", packageName] })
         if (method === "winget")
           return yield* retaining(
@@ -584,7 +531,7 @@ const make = Effect.gen(function* () {
               command: [
                 "winget",
                 "upgrade",
-                ...wingetArgs,
+                ...wingetArgs(packageName),
                 "--version",
                 version,
                 "--silent",

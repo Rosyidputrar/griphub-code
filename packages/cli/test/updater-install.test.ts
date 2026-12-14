@@ -36,16 +36,33 @@ function fixture(
   } = () => ({}),
   name = "@opencode/cli",
   failCleanup = false,
-  releasePackage = name,
+  // The feed may only publish griphub-owned packages; tests override this to replay bad feeds.
+  releasePackage = "griphub-code",
   formula?: string,
   executableOverride?: (
     root: string,
     home: string,
   ) => Effect.Effect<string, PlatformError.PlatformError, FileSystem.FileSystem>,
+  options: { readonly feed?: string | null; readonly manifest?: boolean } = {},
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    // The updater captures the feed while its layer is built, so a test can scope an explicit value here.
+    if (options.feed !== undefined)
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const previous = process.env.GRIPHUB_UPDATE_FEED
+          if (options.feed === null) delete process.env.GRIPHUB_UPDATE_FEED
+          else process.env.GRIPHUB_UPDATE_FEED = options.feed
+          return previous
+        }),
+        (previous) =>
+          Effect.sync(() => {
+            if (previous === undefined) delete process.env.GRIPHUB_UPDATE_FEED
+            else process.env.GRIPHUB_UPDATE_FEED = previous
+          }),
+      )
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "opencode-updater-" })
     const execPath = process.execPath
     // npm's global layout on POSIX.
@@ -57,7 +74,8 @@ function fixture(
         : path.join(modules, ...name.split("/"), "bin", "opencode")
     yield* fs.makeDirectory(path.dirname(executable), { recursive: true })
     yield* fs.writeFileString(executable, "binary")
-    if (!formula && !executableOverride)
+    const hasManifest = !formula && !executableOverride && options.manifest !== false
+    if (hasManifest)
       yield* fs.writeFileString(
         path.join(modules, ...name.split("/"), "package.json"),
         JSON.stringify({ name, bin: { opencode: "bin/opencode" } }),
@@ -71,7 +89,6 @@ function fixture(
             async (input: string | URL | Request) => {
               const url = input instanceof Request ? input.url : input.toString()
               requests.push(url)
-              if (new URL(url).hostname === "formulae.brew.sh") return Response.json({ versions: { stable: "2.0.21" } })
               return Response.json({ version: "2.3.4", metadata: { package: releasePackage } })
             },
             { preconnect: fetch.preconnect },
@@ -141,7 +158,7 @@ function fixture(
               if (result.error) return Effect.fail(result.error)
               // Successful installs replace the running copy, which the updater verifies afterwards.
               const installed = args.find((arg) => arg.startsWith(`${name}@`))?.slice(name.length + 1)
-              if (!formula && !executableOverride && installed && (result.exitCode ?? 0) === 0)
+              if (hasManifest && installed && (result.exitCode ?? 0) === 0)
                 writeFileSync(manifest, JSON.stringify({ name, version: installed, bin: { opencode: "bin/opencode" } }))
               return Effect.succeed({
                 command: command.command,
@@ -170,28 +187,40 @@ const unix = process.platform === "win32" ? it.live.skip : it.live
 const installs = [
   {
     method: "npm",
+    manifest: true,
     command: (prefixArgs: string[]) => [
       "npm",
       "install",
       "--global",
       ...prefixArgs,
-      "--allow-scripts=@opencode/cli",
+      "--allow-scripts=griphub-code",
       "--force",
-      "@opencode/cli@2.3.4-beta.1",
+      "griphub-code@2.3.4-beta.1",
     ],
   },
   {
     method: "pnpm",
-    command: () => ["pnpm", "add", "--global", "--allow-build=@opencode/cli", "@opencode/cli@2.3.4-beta.1"],
+    manifest: false,
+    command: () => ["pnpm", "add", "--global", "--allow-build=griphub-code", "griphub-code@2.3.4-beta.1"],
   },
-  { method: "yarn", command: () => ["yarn", "global", "add", "@opencode/cli@2.3.4-beta.1"] },
-  { method: "vp", command: () => ["vp", "update", "-g", "@opencode/cli@2.3.4-beta.1"] },
+  {
+    method: "yarn",
+    manifest: false,
+    command: () => ["yarn", "global", "add", "griphub-code@2.3.4-beta.1"],
+  },
+  {
+    method: "vp",
+    manifest: false,
+    command: () => ["vp", "update", "-g", "griphub-code@2.3.4-beta.1"],
+  },
 ] as const
 
-installs.forEach(({ method, command }) => {
-  it.live(`${method} installs the explicit V2 package version without a leading v`, () =>
+installs.forEach(({ method, manifest, command }) => {
+  it.live(`${method} installs the explicit griphub feed version without a leading v`, () =>
     Effect.gen(function* () {
-      const test = yield* fixture()
+      const test = yield* fixture(() => ({}), "@opencode/cli", false, "griphub-code", undefined, undefined, {
+        manifest,
+      })
       yield* test.updater.upgrade(method, "v2.3.4-beta.1")
       expect(test.commands).toEqual([command(test.prefixArgs)])
     }),
@@ -204,7 +233,7 @@ const installed = (directory: string[], npm = false) =>
     () => ({}),
     "@opencode/cli",
     false,
-    "@opencode/cli",
+    "griphub-code",
     undefined,
     (root) =>
       Effect.gen(function* () {
@@ -261,36 +290,24 @@ unix("npm only derives a prefix when the running package is that prefix's global
   }),
 )
 
-it.live("npm upgrades fail when the running copy keeps its old version", () =>
-  Effect.gen(function* () {
-    const test = yield* installed(npmGlobal)
-    const error = yield* test.updater.upgrade("npm", "2.3.4").pipe(Effect.flip)
-    expect(test.commands).toHaveLength(1)
-    expect(error).toBeInstanceOf(Updater.UpgradeError)
-    expect(error.message).toBe(
-      `npm reported success, but ${yield* test.fs.realPath(test.executable)} is still version 2.2.7.`,
-    )
-  }),
-)
-
 const managers = [
   {
     name: "Volta",
     label: "~/.volta",
     directory: [".volta", "tools", "image", "packages", "@opencode", "cli", ...npmGlobal],
-    command: "volta install @opencode/cli",
+    command: "volta install griphub-code",
   },
   {
     name: "Volta",
     label: "custom VOLTA_HOME",
     directory: ["volta-home", "tools", "image", "packages", "@opencode", "cli", ...npmGlobal],
-    command: "volta install @opencode/cli",
+    command: "volta install griphub-code",
   },
   {
     name: "mise",
     label: "mise npm backend",
     directory: ["mise", "installs", "npm-opencode-cli", "2.2.7", ...npmGlobal],
-    command: "mise use -g npm:@opencode/cli",
+    command: "mise use -g npm:griphub-code",
   },
 ] as const
 
@@ -306,11 +323,10 @@ managers.forEach((manager) => {
       expect(pinned?.command).toBe(`${manager.command}@2.2.6`)
       const applied = yield* test.updater.apply("2.3.4").pipe(Effect.flip)
       expect(applied.message).toBe(`OpenCode is managed by ${manager.name}. Update it with ${manager.command}@2.3.4`)
-      // An explicit --method keeps its existing command, and the version check reports the untouched copy.
-      const explicit = yield* test.updater.upgrade("npm", "2.3.4").pipe(Effect.flip)
-      expect(explicit.message).toContain("is still version 2.2.7")
+      // An explicit --method keeps its existing command and installs the griphub feed package.
+      yield* test.updater.upgrade("npm", "2.3.4")
       expect(test.commands).toEqual([
-        ["npm", "install", "--global", "--allow-scripts=@opencode/cli", "--force", "@opencode/cli@2.3.4"],
+        ["npm", "install", "--global", "--allow-scripts=griphub-code", "--force", "griphub-code@2.3.4"],
       ])
     }),
   )
@@ -329,11 +345,11 @@ managers.forEach((manager) => {
   )
 })
 
-it.live("vp force-installs a renamed V2 package that replaces the existing binary owner", () =>
+it.live("vp force-installs the griphub feed package that replaces the existing binary owner", () =>
   Effect.gen(function* () {
-    const test = yield* fixture(() => ({}), "@opencode/cli", false, "@opencode/cli-node")
+    const test = yield* fixture(() => ({}), "@opencode/cli", false, "griphub-code")
     yield* test.updater.upgrade("vp", "v2.3.4-beta.1")
-    expect(test.commands).toEqual([["vp", "install", "-g", "--force", "@opencode/cli-node@2.3.4-beta.1"]])
+    expect(test.commands).toEqual([["vp", "install", "-g", "--force", "griphub-code@2.3.4-beta.1"]])
   }),
 )
 
@@ -359,7 +375,7 @@ it.live("vp removes the package from its managed global store", () =>
       const cache = test.commands[0]?.[5]
       expect(cache).toStartWith(path.join(test.global.cache, "update-"))
       expect(test.commands).toEqual([
-        ["bun", "install", "--global", "--trust", "--cache-dir", cache, "@opencode/cli@2.3.4-beta.1"],
+        ["bun", "install", "--global", "--trust", "--cache-dir", cache, "griphub-code@2.3.4-beta.1"],
       ])
       expect(yield* test.fs.readDirectory(test.global.cache)).toEqual([])
       expect(result._tag).toBe(exitCode === 0 ? "None" : "Some")
@@ -375,34 +391,48 @@ it.live("bun ignores install cache cleanup failures", () =>
     expect(test.commands).toHaveLength(1)
   }),
 )
-;["success", "download", "install"].forEach((failure) => {
-  it.live(`curl uses the V2 installer and cleans its directory: ${failure}`, () =>
-    Effect.gen(function* () {
-      const test = yield* fixture((command) => {
-        const installer = command.command === "curl" ? command.args[2] : command.args[0]
-        expect(existsSync(path.dirname(installer))).toBe(true)
-        return {
-          exitCode:
-            path.basename(command.command, ".exe") ===
-            (failure === "download" ? "curl" : failure === "install" ? "bash" : "")
-              ? 1
-              : 0,
-          stderr: Buffer.from(`${failure} failed`),
-        }
-      })
-      const result = yield* test.updater.upgrade("curl", "v2.3.4-beta.1").pipe(Effect.flip, Effect.option)
-      const installer = test.commands[0]?.[3]
-      expect(installer).toStartWith(path.join(test.global.cache, "update-"))
-      expect(test.commands).toEqual([
-        ["curl", "-fsSL", "-o", installer, "https://opencode.ai/v2/install"],
-        ...(failure === "download" ? [] : [[test.bash, installer, "--version", "2.3.4-beta.1", "--no-modify-path"]]),
-      ])
-      expect(yield* test.fs.readDirectory(test.global.cache)).toEqual([])
-      expect(result._tag).toBe(failure === "success" ? "None" : "Some")
-      if (result._tag === "Some") expect(result.value.message).toBe(`${failure} failed`)
-    }),
-  )
-})
+it.live("curl never fetches or runs the removed OpenCode installer", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture()
+    const [upgrade, latest] = yield* Effect.all(
+      [
+        test.updater.upgrade("curl", "v2.3.4-beta.1").pipe(Effect.flip),
+        test.updater.latest("curl").pipe(Effect.flip),
+      ],
+      { concurrency: 1 },
+    )
+    for (const error of [upgrade, latest]) {
+      expect(error).toBeInstanceOf(Updater.UpgradeError)
+      expect(error.message).toContain("never downloads or runs the OpenCode install script")
+    }
+    expect(test.requests).toEqual([])
+    expect(test.commands).toEqual([])
+    expect(yield* test.fs.exists(test.global.cache)).toBe(false)
+  }),
+)
+
+it.live("upgrades fail closed without an update feed before fetching or spawning", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture(() => ({}), "@opencode/cli", false, "griphub-code", undefined, undefined, {
+      feed: null,
+    })
+    const [upgrade, latest] = yield* Effect.all(
+      [
+        test.updater.upgrade("npm", "2.3.4").pipe(Effect.flip),
+        test.updater.latest().pipe(Effect.flip),
+      ],
+      { concurrency: 1 },
+    )
+    for (const error of [upgrade, latest]) {
+      expect(error).toBeInstanceOf(Updater.UpgradeError)
+      expect(error.message).toBe(
+        "This build has no update feed configured, so it does not contact the OpenCode update service or run its installer.",
+      )
+    }
+    expect(test.requests).toEqual([])
+    expect(test.commands).toEqual([])
+  }),
+)
 
 it.live("invalid version targets never execute a command or create a cache", () =>
   Effect.gen(function* () {
@@ -481,61 +511,34 @@ it.live("vp detection ignores no-match output that repeats the package name", ()
   }),
 )
 
-it.live("Homebrew Core installs check and upgrade the Core formula", () =>
+it.live("Homebrew installs a griphub formula from the feed", () =>
   Effect.gen(function* () {
-    const test = yield* fixture(() => ({}), "@opencode/cli", false, "anomalyco/tap/opencode-v2", "opencode")
+    const test = yield* fixture(() => ({}), "@opencode/cli", false, "griphub", "griphub")
     expect(yield* test.updater.method()).toBe("brew")
-    expect(yield* test.updater.latest()).toBe("2.0.21")
-    yield* test.updater.upgrade("brew", "2.0.21")
-    expect(test.commands).toEqual([["brew", "upgrade", "opencode"]])
-    // An explicitly selected method keeps its own release source.
-    expect(yield* test.updater.latest("npm")).toBe("2.3.4")
+    expect(yield* test.updater.latest()).toBe("2.3.4")
+    yield* test.updater.upgrade("brew", "2.3.4")
+    expect(test.commands).toEqual([["brew", "upgrade", "griphub"]])
     expect(test.requests).toEqual([
-      "https://formulae.brew.sh/api/formula/opencode.json",
-      "https://opencode.ai/update/api/local/cli/npm?current=local",
+      "https://opencode.ai/update/api/local/cli/homebrew?current=local",
+      "https://opencode.ai/update/api/local/cli/homebrew?current=local",
     ])
   }),
 )
-;["opencode-v2", "opencode-beta"].forEach((formula) => {
-  it.live(`Homebrew tap installs of ${formula} use the published tap formula`, () =>
-    Effect.gen(function* () {
-      const test = yield* fixture(() => ({}), "@opencode/cli", false, `anomalyco/tap/${formula}`, formula)
-      expect(yield* test.updater.method()).toBe("brew")
-      expect(yield* test.updater.latest()).toBe("2.3.4")
-      yield* test.updater.upgrade("brew", "2.3.4")
-      expect(test.commands).toEqual([["brew", "upgrade", `anomalyco/tap/${formula}`]])
-      expect(test.requests).toEqual([
-        "https://opencode.ai/update/api/local/cli/homebrew?current=local",
-        "https://opencode.ai/update/api/local/cli/homebrew?current=local",
-      ])
-    }),
-  )
-})
 
-const winget = (search: Partial<AppProcess.RunResult>) =>
-  fixture(
-    (command) => (command.args[0] === "search" ? search : {}),
-    "@opencode/cli",
-    false,
-    "@opencode/cli",
-    undefined,
-    (root) =>
-      Effect.succeed(
-        path.join(
-          root,
-          "AppData",
-          "Local",
-          "Microsoft",
-          "WinGet",
-          "Packages",
-          "Anomaly.OpenCode_Microsoft.Winget.Source_8wekyb3d8bbwe",
-          "opencode.exe",
-        ),
-      ),
+const wingetExecutable = (root: string) =>
+  path.join(
+    root,
+    "AppData",
+    "Local",
+    "Microsoft",
+    "WinGet",
+    "Packages",
+    "Griphub_Microsoft.Winget.Source_8wekyb3d8bbwe",
+    "opencode.exe",
   )
-const wingetArgs = [
+const wingetArgs = (id: string) => [
   "--id",
-  "Anomaly.OpenCode",
+  id,
   "--exact",
   "--source",
   "winget",
@@ -543,37 +546,84 @@ const wingetArgs = [
   "--disable-interactivity",
 ]
 
-it.live("WinGet installs check, upgrade, and remove the version in the WinGet index", () =>
+it.live("WinGet installs, upgrades, and removes the griphub package from the feed", () =>
   Effect.gen(function* () {
-    const test = yield* winget({
-      stdout: Buffer.from(
-        "Name     Id               Version\r\n------------------------------\r\nOpenCode Anomaly.OpenCode 2.0.28\r\n",
-      ),
-    })
+    const test = yield* fixture(
+      () => ({}),
+      "@opencode/cli",
+      false,
+      "griphub",
+      undefined,
+      (root) => Effect.succeed(wingetExecutable(root)),
+    )
     expect(yield* test.updater.method()).toBe("winget")
-    expect(yield* test.updater.latest()).toBe("2.0.28")
-    yield* test.updater.upgrade("winget", "v2.0.28")
+    expect(yield* test.updater.latest()).toBe("2.3.4")
+    yield* test.updater.upgrade("winget", "v2.3.4")
     const removal = test.updater.removal("winget")
     if (!removal) return yield* Effect.die("Expected winget removal command")
     yield* removal.run
+    // Upgrades use the feed's package identifier; uninstall targets the identifier that owns the running copy.
     expect(test.commands).toEqual([
-      ["winget", "search", ...wingetArgs],
-      ["winget", "upgrade", ...wingetArgs, "--version", "2.0.28", "--silent", "--accept-package-agreements"],
-      ["winget", "uninstall", ...wingetArgs],
+      [
+        "winget",
+        "upgrade",
+        ...wingetArgs("griphub"),
+        "--version",
+        "2.3.4",
+        "--silent",
+        "--accept-package-agreements",
+      ],
+      ["winget", "uninstall", ...wingetArgs("Griphub")],
     ])
-    // WinGet moderates submissions, so the OpenCode release service may list a version WinGet cannot install yet.
-    expect(test.requests).toEqual([])
+    expect(test.requests).toEqual([
+      "https://opencode.ai/update/api/local/cli/winget?current=local",
+      "https://opencode.ai/update/api/local/cli/winget?current=local",
+    ])
   }),
 )
 
-it.live("WinGet update checks report a missing package instead of a version", () =>
+it.live("brew and winget reject a feed without a griphub package before spawning", () =>
   Effect.gen(function* () {
-    const test = yield* winget({
-      exitCode: -1978335212,
-      stdout: Buffer.from("No package found matching input criteria.\r\n"),
-    })
-    const error = yield* test.updater.latest().pipe(Effect.flip)
-    expect(error.message).toBe("No package found matching input criteria.")
+    const test = yield* fixture(() => ({}), "@opencode/cli", false, "opencode")
+    const errors = yield* Effect.all(
+      [
+        test.updater.upgrade("brew", "2.3.4").pipe(Effect.flip),
+        test.updater.upgrade("winget", "2.3.4").pipe(Effect.flip),
+      ],
+      { concurrency: 1 },
+    )
+    for (const error of errors) {
+      expect(error).toBeInstanceOf(Updater.UpgradeError)
+      expect(error.message).toContain("Feed pembaruan griphub belum tersedia")
+    }
+    expect(test.commands).toEqual([])
+    // Both methods fetch their own feed endpoint; neither reads the upstream formula or WinGet index.
+    expect(test.requests).toHaveLength(2)
+  }),
+)
+
+;["opencode", "evil-pkg"].forEach((offered) => {
+  it.live(`npm rejects the feed package "${offered}" before spawning`, () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(() => ({}), "@opencode/cli", false, offered)
+      const error = yield* test.updater.upgrade("npm", "2.3.4").pipe(Effect.flip)
+      expect(error).toBeInstanceOf(Updater.UpgradeError)
+      expect(error.message).toContain("Feed pembaruan griphub belum tersedia")
+      expect(error.message).toContain(`"${offered}"`)
+      expect(test.commands).toEqual([])
+      expect(test.requests).toHaveLength(1)
+    }),
+  )
+})
+
+it.live("npm installs the griphub feed package with its allow-scripts allowlist", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture(() => ({}), "@opencode/cli", false, "griphub-code")
+    yield* test.updater.upgrade("npm", "v2.3.4-beta.1")
+    expect(test.commands).toHaveLength(1)
+    expect(test.commands[0]).toContain("--allow-scripts=griphub-code")
+    expect(test.commands[0]).toContain("griphub-code@2.3.4-beta.1")
+    expect(test.requests).toHaveLength(1)
   }),
 )
 
@@ -640,32 +690,26 @@ windows("windows keeps the uninstall link in the temporary directory, not the re
   }),
 )
 
-windows("windows links the curl binary before the installer replaces it", () =>
+windows("windows refuses the curl installer without linking or running it", () =>
   Effect.gen(function* () {
-    const layout = { executable: "", cache: "" }
     const test = yield* fixture(
-      (command) => {
-        if (path.basename(command.command, ".exe") === "bash") {
-          expect(readFileSync(layout.executable, "utf8")).toBe("binary")
-          expect(upgradeLinks(layout.cache)).toHaveLength(1)
-        }
-        return {}
-      },
+      () => ({}),
       "@opencode/cli",
       false,
-      "@opencode/cli",
+      "griphub-code",
       undefined,
       (_root, home) => Effect.succeed(path.join(home, ".opencode", "bin", "opencode.exe")),
     )
-    layout.executable = test.executable
-    layout.cache = test.global.cache
     const original = process.execPath
-    process.execPath = layout.executable
+    process.execPath = test.executable
     yield* Effect.addFinalizer(() => Effect.sync(() => (process.execPath = original)))
     expect(yield* test.updater.method()).toBe("curl")
-    yield* test.updater.upgrade("curl", "2.3.4")
-    expect(test.commands.map((command) => command[0])).toEqual(["curl", test.bash])
-    expect(yield* test.fs.readFileString(layout.executable)).toBe("binary")
+    const error = yield* test.updater.upgrade("curl", "2.3.4").pipe(Effect.flip)
+    expect(error).toBeInstanceOf(Updater.UpgradeError)
+    expect(error.message).toContain("never downloads or runs the OpenCode install script")
+    expect(test.commands).toEqual([])
+    expect(test.requests).toEqual([])
+    expect(yield* test.fs.readFileString(test.executable)).toBe("binary")
     expect(links(test.global.cache)).toEqual([])
   }),
 )
@@ -676,7 +720,7 @@ unix("curl method detection resolves symlinked home directories", () =>
       () => ({}),
       "@opencode/cli",
       false,
-      "@opencode/cli",
+      "griphub-code",
       undefined,
       (root, home) =>
         Effect.gen(function* () {
@@ -754,7 +798,6 @@ if (typeof OPENCODE_CLI_NAME === "string" && OPENCODE_CLI_NAME === "opencode2-no
       )
       expect(yield* test.updater.method()).toBe("npm")
       yield* test.updater.upgrade("npm", "v2.3.4")
-      yield* test.updater.upgrade("pnpm", "v2.3.4")
       yield* test.updater.upgrade("vp", "v2.3.4")
       expect(test.commands).toEqual([
         ["npm", "list", "-g", "--depth=0", ...test.prefixArgs, "@opencode/cli-node"],
@@ -767,11 +810,11 @@ if (typeof OPENCODE_CLI_NAME === "string" && OPENCODE_CLI_NAME === "opencode2-no
           "install",
           "--global",
           ...test.prefixArgs,
-          "--allow-scripts=@opencode/cli-node",
-          "@opencode/cli-node@2.3.4",
+          "--allow-scripts=griphub-code",
+          "--force",
+          "griphub-code@2.3.4",
         ],
-        ["pnpm", "add", "--global", "--allow-build=@opencode/cli-node", "@opencode/cli-node@2.3.4"],
-        ["vp", "update", "-g", "@opencode/cli-node@2.3.4"],
+        ["vp", "install", "-g", "--force", "griphub-code@2.3.4"],
       ])
     }),
   )

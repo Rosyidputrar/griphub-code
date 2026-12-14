@@ -13,7 +13,7 @@ globalThis.fetch = Object.assign(
   async (...args: Parameters<typeof fetch>) => {
     const input = args[0]
     requests.push(input instanceof Request ? input.url : input.toString())
-    return Response.json({ version: "9.9.9", metadata: { package: "@opencode/cli" } })
+    return Response.json({ version: "9.9.9", metadata: { package: "griphub" } })
   },
   { preconnect: fetch.preconnect },
 )
