@@ -27,6 +27,7 @@ Klien terminal (TUI) untuk **[GripHub Router](https://griphubrouter.web.id)** �
 - [Pemecahan masalah](#pemecahan-masalah)
 - [Pengembangan](#pengembangan)
 - [Rilis](#rilis)
+- [Dokumen terkait](#dokumen-terkait)
 - [Lisensi & atribusi](#lisensi--atribusi)
 
 ---
@@ -38,8 +39,8 @@ Klien terminal (TUI) untuk **[GripHub Router](https://griphubrouter.web.id)** �
 - **Harga Rupiah** — 1 kredit = **Rp300**; harga per juta token dan minimum per request ditampilkan apa adanya.
 - **Saldo di Home** — snapshot saldo, tier, dan expiry ditulis plugin ke file lokal dan dibaca TUI.
 - **Header sesi satu baris** — `model · effort · konteks` tanpa mengganggu transcript.
-- **Pengalihan sehat** — model yang ditandai down diganti model sehat berikutnya dalam rantai fallback.
-- **Gate saldo** — request diblokir hanya saat saldo *live* di bawah 0,5 kredit; saldo basi tidak pernah mengunci.
+- **Pengalihan sehat** — sebelum request, model yang ditandai down diganti model sehat berikutnya dalam rantai fallback.
+- **Gate saldo** — request diblokir hanya saat saldo *live* di bawah floor model yang diminta (katalog saat ini berkisar 0,01–0,15 kredit). Saldo hasil restore dan pembacaan gagal tidak mengunci.
 - **Tema brand** — default `griphub` (cyan `#31D3E6`, violet `#7C5CF5`, amber), light & dark.
 - **Bahasa Indonesia** — onboarding, status, permission, diff, dan pesan error.
 - **Installer dengan checksum** — unduh arsip rilis, verifikasi `SHA256SUMS`, pasang `griphub`.
@@ -51,7 +52,7 @@ Klien terminal (TUI) untuk **[GripHub Router](https://griphubrouter.web.id)** �
 
 - Linux x64/arm64, macOS x64/arm64, atau Windows x64.
 - API key GripHub Router (dashboard → API Keys).
-- Terminal yang mendukung warna 256/truecolor (disarankan); TUI tetap jalan di 16 warna.
+- Terminal yang mendukung truecolor (disarankan) atau 256 warna. Pada terminal 16 warna sebagian aksen bisa hilang; TUI tetap berjalan.
 - Untuk build dari sumber: Bun 1.4.x, dan Git.
 
 ---
@@ -77,6 +78,14 @@ Direktori lain:
 ```sh
 GRIPHUB_INSTALL_DIR="$HOME/bin" sh install.sh
 ```
+
+### Pin versi dan verifikasi
+
+Perintah `curl`/`irm` di atas mengambil skrip dari branch `griphub-v0` yang **mutable**: isinya bisa berubah tanpa rilis baru. Untuk hasil yang dapat direproduksi:
+
+- Pin skrip ke commit tertentu, mis. `https://raw.githubusercontent.com/Rosyidputrar/griphub-code/<commit-sha>/install.sh`, bukan ke branch. (Tag `v0.x` dipakai bersama oleh rilis upstream opencode, jadi commit SHA lebih aman.)
+- Tentukan versi arsip saat memasang: `| sh -s -- --version 0.3.1` atau set `GRIPHUB_VERSION=0.3.1`.
+- Installer memverifikasi `SHA256SUMS` sebelum memasang. Atestasi provenance arsip dibuat oleh workflow rilis dan dapat dicek dengan `gh attestation verify <arsip> --repo Rosyidputrar/griphub-code`.
 
 ### Windows (PowerShell)
 
@@ -115,7 +124,7 @@ griphub
 Pertama kali:
 
 1. Tempel API key lewat `/connect` (atau set `GRIPHUB_API_KEY`).
-2. Pilih model — preset **Seimbang** disarankan (`glm-5.4` untuk kerja, `deepseek-v4.1-flash` untuk tugas cepat).
+2. Pilih model — *saran konfigurasi* **Seimbang**: `glm-5.4` untuk kerja, `deepseek-v4.1-flash` untuk tugas cepat. Keduanya dipilih manual dan bukan fitur bawaan.
 3. Tulis tugas pertama. Saldo muncul otomatis setelah terhubung.
 
 Cek cepat tanpa TUI:
@@ -237,10 +246,20 @@ GRIPHUB_API_KEY=sk-... bun script/griphub/sync.ts --out opencode.json
 ## Saldo, biaya, dan pengalihan
 
 - **Saldo**: plugin membaca `/api/user-usage` dan menulis snapshot ke `usage.json`. TUI menampilkan `saldo Rp…` dari snapshot itu; snapshot terikat hash akun, jadi saldo akun lama tidak tampil setelah ganti key.
-- **Gate**: request diblokir hanya jika pembacaan **live** menunjukkan < 0,5 kredit. Pembacaan live yang diketahui tetap berlaku sampai 5 menit saat refresh gagal; setelah itu fail-open. Saldo hasil restore tidak pernah memblokir.
-- **Biaya**: footer sesi menampilkan `≈Rp…` (perkiraan dari biaya USD opencode). Nilai paling akurat ada di portal GripHub (`/api/user-usage/requests`), karena opencode tidak menghitung floor dan cache read.
-- **Pengalihan**: model yang ditandai down diganti model sehat dalam rantai. Variant/effort dibuang saat pengalihan agar tidak gagal.
-- **Kedaluwarsa**: kredit hangus ±30 hari per batch; pantau di dashboard.
+- **Gate**: request diblokir hanya jika pembacaan **live** menunjukkan saldo di bawah **floor model yang diminta** (katalog saat ini 0,01–0,15 kredit; batas bawah bersama 0,01). Pembacaan live terakhir tetap berlaku maksimal 5 menit saat refresh gagal; setelah itu fail-open. Saldo hasil restore fail-open dan tidak pernah memblokir.
+- **Biaya**: footer sesi menampilkan `≈Rp…` — estimasi dari tarif kredit model × token yang dilaporkan (input, output, reasoning, cache read/write) × kurs `GRIPHUB_USD_IDR`. Cache kini ditagih penuh, bukan gratis. Angka ini tetap perkiraan: floor per request tidak bisa direpresentasikan per token, dan diskon loyalitas (`discountRate`) tidak masuk footer. Tagihan final ada di portal (`/api/user-usage/requests`).
+- **Pengalihan**: hanya **sebelum request**, bila health katalog menandai model yang diminta down. Plugin memilih model sehat pertama dalam rantai fallback, membuang variant/effort, dan header menampilkan `model → fallback` (toast sekali per sesi per model tujuan). Tugas utilitas (judul, kompaksi, generate) tidak dialihkan. `empty_response` atau error lain tidak memicu pengalihan.
+- **Kedaluwarsa**: kredit mengikuti masa berlaku batch di dashboard/portal — umumnya 30–45 hari per batch (bronze 30, silver 35, gold/platinum 40, diamond 45) dan dapat berubah. Cek dashboard sebelum top up.
+
+### Kredit
+
+- Kredit dibeli atau diberikan lewat portal GripHub; klien ini **tidak menjual kredit**.
+- Masa berlaku dihitung per batch (umumnya 30–45 hari) dan mengikuti dashboard/portal.
+- Harga model dan kurs kredit dapat berubah; cek dashboard sebelum top up.
+- Refund, bonus, dan kebijakan lain mengikuti ketentuan GripHub Router; hubungi dukungan portal. Dokumen ini tidak menetapkan kebijakan refund.
+- Klien tidak menyimpan saldo sebagai sumber kebenaran: angka di TUI adalah snapshot/cache lokal, portal adalah sumber final.
+
+Detail: [CREDITS.md](CREDITS.md).
 
 ---
 
@@ -275,14 +294,14 @@ Auto-update belum tersedia untuk publik. Jangan gunakan feed opencode; itu akan 
 
 | Gejala | Penyebab | Solusi |
 |---|---|---|
-| `Saldo kurang` / 402 | kredit live < 0,5 | isi saldo di dashboard GripHub |
-| `Model unavailable` | model down/out of stock | biarkan pengalihan memilih model sehat, atau pilih model lain |
-| Jawaban kosong (`empty_response`) | upstream selesai tanpa output | ulangi; pengalihan akan mencoba model berikutnya |
+| `Saldo kurang` / 402 | kredit live di bawah floor model yang diminta | isi saldo di dashboard GripHub; saldo hasil restore tidak memblokir |
+| `Model unavailable` | model down/out of stock | biarkan pengalihan memilih model sehat sebelum request, atau pilih model lain |
+| Jawaban kosong (`empty_response`) | upstream selesai tanpa output | ulangi atau ganti model; pengalihan otomatis tidak menangani kasus ini (hanya model down sebelum request) |
 | `Context penuh` | melebihi batas model | ringkas konteks atau mulai sesi baru |
 | Saldo tidak muncul | snapshot belum ditulis | tunggu beberapa detik setelah sesi hidup; cek `<data>/usage.json` |
 | `upgrade` menolak | feed pembaruan belum ada | pasang ulang lewat installer |
 | Tampilan terklip | terminal terlalu sempit | minimal 80×24; hint otomatis compact |
-| Warna aneh | terminal 16 warna | tema tetap jalan; gunakan terminal truecolor untuk hasil terbaik |
+| Warna aneh | terminal 16 warna | sebagian aksen hilang; gunakan terminal truecolor/256 warna |
 
 Log: `griphub --print-logs` atau direktori log di `~/.local/share/griphub/log`.
 
@@ -333,11 +352,18 @@ Rilis terbaru: <https://github.com/Rosyidputrar/griphub-code/releases>
 
 ---
 
+## Dokumen terkait
+
+- [UPSTREAM.md](UPSTREAM.md) — titik fork, strategi sync upstream, hotspot konflik, dan bus factor.
+- [CREDITS.md](CREDITS.md) — syarat kredit, masa berlaku, dan sumber kebenaran saldo.
+- [CHANGELOG.md](CHANGELOG.md) — riwayat perubahan GripHub.
+- [GRIPHUB.md](GRIPHUB.md) — panduan pemasangan singkat.
+
+---
+
 ## Lisensi & atribusi
 
 - MIT — lihat [LICENSE](LICENSE).
 - Fork dari [opencode](https://github.com/anomalyco/opencode); hak cipta asal dipertahankan.
 - Nama, logo, dan palet GripHub digunakan untuk klien resmi GripHub Router.
 - Bukan produk resmi opencode/Anomaly.
-
-Panduan pemasangan singkat juga tersedia di [GRIPHUB.md](GRIPHUB.md).
