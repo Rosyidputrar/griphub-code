@@ -1,123 +1,68 @@
-# Contributing to OpenCode
+# Berkontribusi ke griphub code
 
-The changes most likely to be accepted are:
+`griphub code` adalah fork dari opencode (MIT) dan berfokus pada klien TUI untuk **GripHub Router**. Proyek ini tidak berafiliasi dengan opencode/Anomaly. Kontribusi berupa laporan bug, perbaikan, dokumentasi, dan test sangat diterima.
 
-- Bug fixes
-- Additional LSPs and formatters
-- LLM performance improvements
-- Environment-specific fixes
-- Missing standard behavior
-- Documentation improvements
+## Branch kerja
 
-UI and core product features require design review before implementation. If you are unsure whether a change fits, ask a maintainer or choose an issue labeled [`help wanted`](https://github.com/anomalyco/opencode/issues?q=is%3Aissue%20state%3Aopen%20label%3Ahelp-wanted), [`good first issue`](https://github.com/anomalyco/opencode/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22), [`bug`](https://github.com/anomalyco/opencode/issues?q=is%3Aissue%20state%3Aopen%20label%3Abug), or [`perf`](https://github.com/anomalyco/opencode/issues?q=is%3Aopen%20is%3Aissue%20label%3A%22perf%22).
+- `main` — branch rilis/default. Isinya mencerminkan kode terbaru yang dirilis.
+- `griphub-v0` — branch pengembangan aktif. Semua PR masuk ke branch ini.
 
-Want to take on an issue? Leave a comment and a maintainer may assign it unless it is already being worked on.
+Buat branch topik dari `griphub-v0` di fork sendiri. Nama branch singkat, maksimal tiga kata dengan tanda hubung, tanpa prefix tipe seperti `feat/` atau `fix/` (contoh: `fix-scroll-state`).
 
-> [!NOTE]
-> PRs that ignore these guardrails will likely be closed.
+## Alur pull request
 
-## Adding Providers
+1. Fork `Rosyidputrar/griphub-code`, lalu buat branch topik dari `griphub-v0`.
+2. Jalankan `bun install` dari root repo (versi Bun mengikuti field `packageManager` di `package.json`).
+3. Jalankan `bun run check` untuk lint dan typecheck.
+4. Jalankan test griphub yang relevan dengan perubahan (lihat bagian [Menjalankan pemeriksaan](#menjalankan-pemeriksaan)).
+5. Buka PR ke `griphub-v0` dan isi template PR. Jelaskan masalah, perubahan, dan cara memverifikasinya secara singkat.
 
-New providers should rarely require OpenCode changes. Add the provider to [models.dev](https://github.com/anomalyco/models.dev) first.
+Jaga PR tetap kecil dan fokus pada satu perubahan logis. Untuk perubahan UI, sertakan screenshot atau rekaman sebelum/sesudah bila memungkinkan. Gunakan judul bergaya conventional commit: `type(scope): summary` dengan tipe `feat`, `fix`, `docs`, `chore`, `refactor`, atau `test`.
 
-## Development
+## Aturan
 
-OpenCode requires the Bun version in the `packageManager` field of [`package.json`](./package.json) or newer. From the repository root:
+- **Jangan commit API key, token, atau credential** dalam bentuk apa pun. Secret yang sudah terlanjur masuk riwayat harus dianggap bocor dan di-rotate.
+- **Jangan hapus atribusi lisensi.** LICENSE dan catatan hak cipta opencode harus tetap ada.
+- **UI berbahasa Indonesia** dengan istilah teknis tetap dalam bahasa Inggris (misalnya "session", "provider", "token", "stream").
+- **Jangan menambah dependency tanpa alasan jelas.** Jelaskan kebutuhan dan alternatif yang sudah dipertimbangkan di deskripsi PR.
+- Jangan menyertakan perubahan yang tidak terkait dalam PR yang sama.
+
+## Menjalankan pemeriksaan
+
+Pemeriksaan kanonik dari root repo:
 
 ```bash
 bun install
-bun dev [directory]
+bun run check
 ```
 
-`bun dev` runs the V2 CLI and TUI. Pass a directory to open another project, or `.` to open this repository.
-
-To test a development TUI against your installed OpenCode V2 background service and live sessions:
+Test dijalankan dari direktori package masing-masing, bukan dari root repo. Test griphub yang berjalan di CI `griphub-ci.yml`:
 
 ```bash
-bun run dev:live [directory]
+# packages/core
+bun test test/plugin/provider/griphub-budget.test.ts test/plugin/provider/griphub-chain.test.ts
+bun test test/plugin/provider/griphub-usage.test.ts test/plugin/provider/griphub-price.test.ts test/plugin/provider/griphub-health.test.ts
+bun test test/env-secret.test.ts
+
+# packages/tui
+bun test test/griphub-usage.test.tsx test/model-options-price.test.tsx test/design-regression.test.tsx test/session-header.test.tsx
+bun test test/component/raster-logo.test.tsx
+
+# packages/cli
+bun test test/pack.test.ts
 ```
 
-Other interfaces have root scripts (run the backend alongside the client in separate terminals when developing against a local server):
+Build smoke untuk memastikan CLI tetap bisa dibangun (satu target, tanpa web bundle):
 
 ```bash
-bun dev serve --port 4096
-bun run dev:desktop
-bun run dev:site
+bun run --cwd packages/cli script/build.ts --single --skip-web-ui
+./packages/cli/dist/cli-linux-x64/bin/opencode --version
 ```
 
-For **OpenCode (Rune)** in `packages/desktop`, always run Cargo and `scripts/*` commands with `packages/desktop` as the working directory — never pass `--manifest-path packages/desktop/Cargo.toml` from the monorepo root:
-
-```bash
-# Fast native desktop iteration (macOS / Linux)
-cd packages/desktop && scripts/dev-fast.sh
-# Fast native desktop iteration (Windows PowerShell)
-cd packages/desktop && pwsh scripts/dev-fast.ps1
-# WebGPU browser app (wasm32)
-cd packages/desktop && pwsh scripts/web.ps1
-```
-
-When compiling `packages/cli` (`cd packages/cli && bun run build` or `bun run build:node`), the build embeds the Rune Web bundle from `packages/desktop/target/web` (`index.html`, `boot.js`, `app.js`, `app_bg.wasm`). Build it first with `cd packages/desktop && pwsh scripts/web.ps1 -NoServe` (or point `OPENCODE_WEB_DIR` at a prebuilt bundle), or pass `--skip-web-ui` (`bun run script/build.ts --single --skip-web-ui`) for a headless CLI binary without embedded web UI assets.
-
-### Packages
-
-- `packages/schema`: shared wire and storage contracts
-- `packages/core`: domain behavior and persistence
-- `packages/protocol`: public API definitions
-- `packages/server`: HTTP server and runtime composition
-- `packages/client`: generated TypeScript clients
-- `packages/cli`: command-line entrypoint and service lifecycle
-- `packages/tui`: terminal interface
-- `packages/desktop`: OpenCode (Rune) native desktop and WebGPU browser workspace (Rust)
-- `packages/plugin`: plugin API
-
-### Verification
-
-Run typechecks, and tests where defined, from the affected package rather than the repository root:
-
-```bash
-cd packages/core
-bun run test
-bun typecheck
-```
-
-Follow package-specific instructions in nearby `AGENTS.md` files. Note that `packages/desktop` (OpenCode Rune) has no automated tests by policy; verify changes there by running the app and `cd packages/desktop && scripts/guardrails.sh` (or `pwsh scripts/guardrails.ps1` on Windows) — see [`packages/desktop/AGENTS.md`](./packages/desktop/AGENTS.md). After changing the public Protocol or Server `HttpApi`, run `bun run generate` from `packages/client`; never edit generated client files directly.
-
-Follow the repository [style guide](./AGENTS.md).
-
-## Pull Requests
-
-### Link Issues When Required
-
-Bug fixes, chores, and tests must reference an existing issue. Documentation, refactor, and feature PRs are exempt from the automated linked-issue check. When required, use `Fixes #123` or `Closes #123` in the PR description.
-
-Before implementing new functionality, open a feature request describing the problem, why it belongs in OpenCode, and your proposed approach if you have one. Wait for design approval before opening the implementation PR.
-
-Base branches on `dev` and complete the provided pull request template.
-
-### Keep It Focused
-
-- Keep PRs small and focused.
-- Explain the problem and why the change fixes it.
-- Check whether the functionality already exists.
-- For UI changes, include before-and-after screenshots or video.
-- For logic changes, explain what you tested and how a reviewer can verify it.
-
-### Keep It Brief
-
-Long, AI-generated PR descriptions and issues may be ignored. Write a short explanation in your own words. If the change cannot be explained briefly, the PR may be too large.
-
-### Use Conventional Titles
-
-Use `type(scope): summary`. Supported types are `feat`, `fix`, `docs`, `chore`, `refactor`, and `test`. The scope is optional.
-
-Examples:
-
-- `docs: update contributing guide`
-- `fix(tui): restore scroll position`
-- `feat(desktop): add workspace search`
+Perubahan pada provider atau plugin GripHub umumnya berada di `packages/core/src/plugin/provider/griphub*.ts`. Perubahan perilaku provider sebaiknya disertai test di `packages/core/test/plugin/provider/`.
 
 ## Issues
 
-Bug reports and feature requests must use their issue templates. Blank issues are not allowed; ask support and how-to questions in the [Discord community](https://discord.gg/opencode).
+Gunakan template issue yang tersedia (bug report atau feature request); issue kosong tidak diaktifkan. Pertanyaan dukungan dan cara pakai juga lewat [Issues](https://github.com/Rosyidputrar/griphub-code/issues), bukan kanal eksternal.
 
-Automated checks flag missing templates, placeholder text, AI-generated walls of text, and missing meaningful content. You have two hours to correct a flagged issue before it closes automatically. Ask a maintainer if an issue was flagged incorrectly.
+Maintainer meninjau kontribusi secara best effort. Tidak ada jaminan waktu respons atau penerimaan; PR yang tidak sesuai aturan di atas dapat ditutup tanpa review mendalam.

@@ -1,5 +1,5 @@
 name: Bug report
-description: Report an issue that should be fixed (avoid pasting giant AI generated summaries or your issue may be closed/ignored)
+description: Laporkan bug yang perlu diperbaiki. Jelaskan singkat dengan kata sendiri dan sertakan repro bila ada.
 body:
   - type: textarea
     id: description
@@ -21,8 +21,8 @@ body:
   - type: input
     id: opencode-version
     attributes:
-      label: OpenCode version
-      description: What version of OpenCode are you using?
+      label: Versi griphub code
+      description: Versi griphub code yang dipakai (output `griphub --version`).
     validations:
       required: false
 

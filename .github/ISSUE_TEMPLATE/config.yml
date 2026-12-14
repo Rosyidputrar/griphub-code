@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 💬 Discord Community
-    url: https://discord.gg/opencode
-    about: For support, troubleshooting, how-to questions, and real-time discussion.
+  - name: 💬 Issues (dukungan & pertanyaan)
+    url: https://github.com/Rosyidputrar/griphub-code/issues
+    about: Untuk dukungan, troubleshooting, dan pertanyaan cara pakai, gunakan Issues repo ini.
+  - name: 🔒 Laporan keamanan
+    url: https://github.com/Rosyidputrar/griphub-code/security/advisories/new
+    about: Laporkan kerentanan secara privat lewat GitHub Security Advisories. Jangan buka issue publik berisi detail sensitif.

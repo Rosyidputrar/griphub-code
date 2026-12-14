@@ -315,6 +315,8 @@ Struktur penting:
 
 CI berjalan pada push/PR ke `griphub-v0` dan `main`.
 
+Kontribusi: buat branch topik dari `griphub-v0`, jalankan `bun run check`, lalu buka PR ke `griphub-v0`. Detail ada di [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ---
 
 ## Rilis

@@ -1,8 +1,22 @@
+# AGENTS.md
+
+## Tentang repo ini
+
+`griphub code` adalah fork dari opencode (MIT) yang berfokus pada klien TUI untuk GripHub Router. Bagian di bawah ini adalah instruksi upstream yang masih berlaku, ditambah aturan khusus fork.
+
+- Branch default/rilis adalah `main`. Branch pengembangan adalah `griphub-v0`. Buat branch topik dan targetkan PR ke `griphub-v0`, lalu diff terhadap `origin/griphub-v0` kecuali diminta lain.
+- Jangan pernah menulis, mencetak, atau meng-commit API key, token, password, atau credential lain. Baca rahasia hanya dari environment saat runtime. Redaksi secret bersifat best effort, bukan jaminan; lihat bagian Keamanan di `README.md`.
+- Jangan menghapus atribusi lisensi opencode. Proyek ini tidak berafiliasi dengan opencode/Anomaly.
+- Plugin provider GripHub berada di `packages/core/src/plugin/provider/griphub*.ts` (`griphub.ts`, `griphub-chain.ts`, `griphub-budget.ts`, `griphub-usage.ts`). Perubahan perilaku provider sebaiknya disertai test di `packages/core/test/plugin/provider/`.
+- Verifikasi kanonik: `bun install` lalu `bun run check` dari root repo. Test dijalankan dari direktori package (misalnya `cd packages/core && bun test ...`), tidak pernah dari root. Build smoke CLI: `bun run --cwd packages/cli script/build.ts --single --skip-web-ui`.
+
+## Aturan upstream
+
 - After changing the public Protocol or Server `HttpApi`, run `bun run generate` from `packages/client` (it also regenerates the Rust client's API files in `packages/cli-rs`, which needs `rustfmt`). Do not edit generated client files directly.
 - Keep `@opencode/ai` (`packages/ai`) and `opencode-ai` (`packages/ai-rs`) in sync at all times; see `packages/ai/AGENTS.md` and `packages/ai-rs/AGENTS.md`.
 - Keep runtime dependencies directed from Schema to Core and Protocol, then from Core and Protocol to Server. Client runtime code may depend on Schema and Protocol but never Core or Server; `sdk` composes Client, Core, and Server.
 - This repository does not use Changesets. Do not add `.changeset` files; follow the existing release workflow instead.
-- The default branch is `dev`. Base branches and worktrees on `origin/dev`, target PRs at `dev`, and diff against `origin/dev` unless told otherwise.
+- The release/default branch is `main`; active work happens on `griphub-v0`. Base branches and worktrees on `origin/griphub-v0`, target PRs at `griphub-v0`, and diff against `origin/griphub-v0` unless told otherwise.
 
 ## Live TUI Testing
 

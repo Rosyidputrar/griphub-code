@@ -1,47 +1,48 @@
-# Security
+# Keamanan
 
-## IMPORTANT
+`griphub code` adalah klien TUI untuk GripHub Router, di-fork dari opencode (MIT). Dokumen ini menjelaskan cakupan, model ancaman, dan cara melaporkan masalah keamanan.
 
-We do not accept AI generated security reports. We receive a large number of
-these and we absolutely do not have the resources to review them all. If you
-submit one that will be an automatic ban from the project.
+## Cakupan
 
-## Threat Model
+Laporan yang relevan antara lain:
 
-### Overview
+- **Key dan credential** — kebocoran `GRIPHUB_API_KEY` atau secret lain, penyimpanan yang tidak semestinya, ikut tercetaknya secret di log/output.
+- **Installer dan updater** — verifikasi checksum, penulisan binary, jalur pembaruan yang dapat diarahkan ke paket lain.
+- **Supply chain rilis** — workflow rilis, artefak, dan checksum yang dapat dimanipulasi.
+- **Plugin provider** — `packages/core/src/plugin/provider/griphub*.ts`, termasuk penanganan respons API, fallback model, dan data saldo.
+- **TUI injection** — konten dari model atau server yang dapat mengeksekusi escape sequence, merusak terminal, atau menyamar sebagai UI tepercaya.
 
-OpenCode is an AI-powered coding assistant that runs locally on your machine. It provides an agent system with access to powerful tools including shell execution, file operations, and web access.
+## Model ancaman
 
-### No Sandbox
+### Tidak ada sandbox
 
-OpenCode does **not** sandbox the agent. The permission system exists as a UX feature to help users stay aware of what actions the agent is taking - it prompts for confirmation before executing commands, writing files, etc. However, it is not designed to provide security isolation.
+`griphub code` **tidak** men-sandbox agen. Sistem permission adalah fitur UX untuk membantu pengguna mengetahui tindakan agen; sistem itu meminta konfirmasi sebelum menjalankan perintah atau menulis file, tetapi bukan isolasi keamanan. Jika butuh isolasi nyata, jalankan di dalam container atau VM.
 
-If you need true isolation, run OpenCode inside a Docker container or VM.
+### Redaksi best effort
 
-### Server Mode
+Nilai secret dari EnvSecret dan `GRIPHUB_API_KEY` diusahakan disamarkan dari output tool/shell. Ini **bukan jaminan**: prompt injection, perintah yang membaca environment lewat jalur tak terduga, atau agen yang tidak di-sandbox masih dapat membocorkan nilai. Rotasi key bila ada keraguan. Detail penyimpanan dan redaksi ada di bagian Keamanan pada [`README.md`](./README.md#keamanan).
 
-Server mode is opt-in only. When enabled, set `OPENCODE_SERVER_PASSWORD` to require HTTP Basic Auth. Without this, the server runs unauthenticated (with a warning). It is the end user's responsibility to secure the server - any functionality it provides is not a vulnerability.
+### Server mode
 
-### Out of Scope
+Server mode bersifat opt-in. Saat diaktifkan, set `OPENCODE_SERVER_PASSWORD` untuk mewajibkan HTTP Basic Auth. Tanpa itu server berjalan tanpa autentikasi (dengan peringatan). Mengamankan server adalah tanggung jawab pengguna; fungsionalitas yang disediakannya bukan kerentanan.
 
-| Category                        | Rationale                                                               |
-| ------------------------------- | ----------------------------------------------------------------------- |
-| **Server access when opted-in** | If you enable server mode, API access is expected behavior              |
-| **Sandbox escapes**             | The permission system is not a sandbox (see above)                      |
-| **LLM provider data handling**  | Data sent to your configured LLM provider is governed by their policies |
-| **MCP server behavior**         | External MCP servers you configure are outside our trust boundary       |
-| **Malicious config files**      | Users control their own config; modifying it is not an attack vector    |
+### Di luar cakupan
 
----
+| Kategori | Alasan |
+| --- | --- |
+| **Akses server saat opt-in** | Jika server mode diaktifkan, akses API adalah perilaku yang diharapkan |
+| **Sandbox escape** | Sistem permission bukan sandbox (lihat di atas) |
+| **Penanganan data oleh provider LLM** | Data yang dikirim ke provider dikelola oleh kebijakan provider tersebut |
+| **Perilaku MCP server** | MCP server eksternal yang dikonfigurasi pengguna berada di luar trust boundary |
+| **File config yang dimodifikasi pengguna** | Pengguna mengontrol config sendiri; mengubahnya bukan vektor serangan |
 
-# Reporting Security Issues
+## Melaporkan masalah keamanan
 
-We appreciate your efforts to responsibly disclose your findings, and will make every effort to acknowledge your contributions.
+Gunakan **GitHub Security Advisories** pada tab *Security* → *Report a vulnerability* di repo [`Rosyidputrar/griphub-code`](https://github.com/Rosyidputrar/griphub-code/security/advisories/new). Ini kanal privat yang disarankan agar detail sensitif tidak terekspos.
 
-To report a security issue, please use the GitHub Security Advisory ["Report a Vulnerability"](https://github.com/anomalyco/opencode/security/advisories/new) tab.
+Jika private vulnerability reporting belum aktif atau tidak dapat diakses:
 
-The team will send a response indicating the next steps in handling your report. After the initial reply to your report, the security team will keep you informed of the progress towards a fix and full announcement, and may ask for additional information or guidance.
+1. Buka issue singkat di [Issues repo](https://github.com/Rosyidputrar/griphub-code/issues) **tanpa detail sensitif**, key, atau langkah eksploitasi.
+2. Minta maintainer membuka kanal privat, lalu kirim detail lengkap di sana.
 
-## Escalation
-
-If you do not receive an acknowledgement of your report within 6 business days, you may send an email to security@anoma.ly
+Laporan yang dibantu AI tetap diterima. Kami hanya meminta repro yang jelas dan dapat diverifikasi; jika belum ada, jelaskan gejalanya sedetail mungkin. Maintainer menangani laporan secara **best effort**; tidak ada SLA atau jaminan waktu respons. Kami akan berusaha mengonfirmasi laporan yang valid dan mengoordinasikan perbaikan sebelum publikasi.
