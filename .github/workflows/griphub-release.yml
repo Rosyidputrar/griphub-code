@@ -1,0 +1,135 @@
+name: griphub-release
+
+run-name: "griphub release v${{ inputs.version }} (dry_run=${{ inputs.dry_run }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (numeric, without the v prefix)"
+        required: false
+        default: "0.1.0"
+        type: string
+      dry_run:
+        description: "Build and package archives without creating a GitHub release"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: build and package ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - linux-x64
+          - linux-arm64
+          - darwin-arm64
+          - darwin-x64
+          - windows-x64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Bun 1.4.4
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # Do not pass --skip-install: cross-target builds need every platform's native packages.
+      - name: Build ${{ matrix.target }}
+        env:
+          OPENCODE_VERSION: ${{ inputs.version }}
+          OPENCODE_TARGET: ${{ matrix.target }}
+        run: bun run --cwd packages/cli script/build.ts --skip-web-ui --outdir=dist-release/${{ matrix.target }}
+
+      - name: Package archive
+        run: bash script/griphub/release.sh "${{ matrix.target }}" dist-release/assets
+
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: griphub-${{ matrix.target }}
+          path: dist-release/assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: checksums ${{ inputs.dry_run && 'and dry-run summary' || 'and publish release' }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: griphub-*
+          path: dist-release/assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release/assets
+          (cd dist-release/assets && sha256sum griphub-*.tar.gz griphub-windows-x64.zip >SHA256SUMS)
+          cat dist-release/assets/SHA256SUMS
+
+      - name: Upload SHA256SUMS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: griphub-SHA256SUMS
+          path: dist-release/assets/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish GitHub release
+        if: inputs.dry_run == false
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.]+)?$ ]]; then
+            echo "invalid version: $VERSION" >&2
+            exit 1
+          fi
+          tag="v$VERSION"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" \
+              --target "${{ github.sha }}" \
+              --title "GripHub $tag" \
+              --notes "GripHub CLI $tag"
+          fi
+          gh release upload "$tag" dist-release/assets/* --clobber
+          gh release view "$tag" --json url,assets
+
+      - name: Dry run summary
+        if: inputs.dry_run == true
+        run: |
+          set -euo pipefail
+          ls -lh dist-release/assets
+          echo "dry_run=true: archives and SHA256SUMS were built and uploaded as workflow artifacts only."
