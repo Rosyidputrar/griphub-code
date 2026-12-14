@@ -8,7 +8,7 @@ export function DialogWorktreeName(props: { onConfirm: (name: string) => void })
   return (
     <DialogPrompt
       title="Name worktree"
-      placeholder="Worktree name"
+      placeholder="Nama worktree"
       onConfirm={(value) => props.onConfirm(slugify(value) || Slug.create())}
       actions={[
         {

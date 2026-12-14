@@ -2794,7 +2794,7 @@ describe("V2 mini transport", () => {
         {
           kind: "tool",
           source: "tool",
-          text: "[Image 1]",
+          text: "[Gambar 1]",
           image: "data:image/png;base64,cG5n",
           messageID: "msg_tool",
           partID: "prt_call_image:image:0",

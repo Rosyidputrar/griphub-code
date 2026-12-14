@@ -11,7 +11,7 @@ export function userImageCommits(messageID: string, files: SessionMessageUser["f
     .map((file, index) => ({
       kind: "user",
       source: "system",
-      text: file.name ?? file.mention?.text ?? `[Image ${index + 1}]`,
+      text: file.name ?? file.mention?.text ?? `[Gambar ${index + 1}]`,
       image: `data:${file.mime};base64,${file.data}`,
       phase: "final",
       messageID,
@@ -29,7 +29,7 @@ export function toolImageCommits(part: SessionMessageAssistantTool, messageID: s
     .map((content, index) => ({
       kind: "tool",
       source: "tool",
-      text: content.name ?? `[Image ${index + 1}]`,
+      text: content.name ?? `[Gambar ${index + 1}]`,
       image: content.uri,
       phase: "final",
       messageID,
