@@ -9,6 +9,7 @@ import { useEditorContext } from "../context/editor"
 import { useData } from "../context/data"
 import { useLocation } from "../context/location"
 import { FormPrompt } from "./session/form"
+import { OnboardingHint } from "./onboarding-hint"
 import { Slot } from "../plugin/render"
 import { useTerminalDimensions } from "../util/terminal-dimensions"
 import { useTheme } from "../context/theme"
@@ -42,6 +43,9 @@ export function Home() {
   // Global MCP elicitations can arrive without a session route, so keep them reachable from Home.
   const currentLocation = () => route.location ?? data.location.default()
   const forms = createMemo(() => data.session.form.list("global", currentLocation()) ?? [])
+  const models = createMemo(() => data.location.model.list(location.ref) ?? [])
+  const modelsLoaded = createMemo(() => models().length > 0)
+  const griphubConnected = createMemo(() => models().some((model) => model.providerID === "griphub"))
   let sent = false
 
   // Track only the route location and (when absent) the default location; location.set
@@ -122,6 +126,9 @@ export function Home() {
               <Prompt ref={bind} placeholders={placeholder} disabled={forms().length > 0} />
             </box>
           </box>
+          <Show when={!griphubConnected() && modelsLoaded()}>
+            <OnboardingHint connected={griphubConnected()} loaded={modelsLoaded()} />
+          </Show>
           <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
             <text fg={theme.text.muted}>{copy.empty.home}</text>
           </box>
