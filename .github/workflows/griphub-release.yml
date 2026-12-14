@@ -1,12 +1,22 @@
 name: griphub-release
 
+# Security notes (G-14):
+# - Every action is pinned to a commit SHA with its release tag in a comment; do not
+#   reintroduce mutable tag refs.
+# - Releases are append-only: an existing tag/release fails the publish instead of being
+#   overwritten, and build provenance is attested for the published assets.
+# - Residual risk: the installer and README still download scripts from the mutable
+#   `griphub-v0` branch. Pinning those is a separate task; treat that branch as trusted.
+
 run-name: "griphub release v${{ inputs.version }} (dry_run=${{ inputs.dry_run }})"
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (numeric, without the v prefix)"
+        # Operator must enter the new version explicitly before publishing; the default is
+        # only a placeholder (version bump/release-numbering is tracked separately, G-16).
+        description: "Release version (numeric, without the v prefix) - enter the new version for a real publish"
         required: false
         default: "0.1.0"
         type: string
@@ -20,9 +30,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ inputs.version }}
   cancel-in-progress: false
 
-permissions:
-  contents: write
-
 defaults:
   run:
     shell: bash
@@ -32,6 +39,8 @@ jobs:
     name: build and package ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -43,12 +52,12 @@ jobs:
           - windows-x64
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 1
 
       - name: Setup Bun 1.4.4
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
 
@@ -66,7 +75,7 @@ jobs:
         run: bash script/griphub/release.sh "${{ matrix.target }}" dist-release/assets
 
       - name: Upload archive artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: griphub-${{ matrix.target }}
           path: dist-release/assets/*
@@ -78,14 +87,18 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 1
 
       - name: Download archives
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: griphub-*
           path: dist-release/assets
@@ -98,8 +111,17 @@ jobs:
           (cd dist-release/assets && sha256sum griphub-*.tar.gz griphub-windows-x64.zip >SHA256SUMS)
           cat dist-release/assets/SHA256SUMS
 
+      # Checksums only detect corruption; the attestation binds the archives to this workflow
+      # run and commit. It needs a public repo plus id-token/attestations write, so it is
+      # skipped on dry runs to keep them usable from forks/private mirrors.
+      - name: Attest build provenance
+        if: inputs.dry_run == false
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v1
+        with:
+          subject-path: dist-release/assets/*
+
       - name: Upload SHA256SUMS artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: griphub-SHA256SUMS
           path: dist-release/assets/SHA256SUMS
@@ -118,13 +140,21 @@ jobs:
             exit 1
           fi
           tag="v$VERSION"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" \
-              --target "${{ github.sha }}" \
-              --title "GripHub $tag" \
-              --notes "GripHub CLI $tag"
+          # Releases are immutable from this workflow's point of view: never replace assets of
+          # an already published tag, and never create a release behind an existing tag.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "rilis $tag sudah ada; naikkan versi" >&2
+            exit 1
           fi
-          gh release upload "$tag" dist-release/assets/* --clobber
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "rilis $tag sudah ada; naikkan versi" >&2
+            exit 1
+          fi
+          gh release create "$tag" \
+            --target "${{ github.sha }}" \
+            --title "GripHub $tag" \
+            --notes "GripHub CLI $tag"
+          gh release upload "$tag" dist-release/assets/*
           gh release view "$tag" --json url,assets
 
       - name: Dry run summary
