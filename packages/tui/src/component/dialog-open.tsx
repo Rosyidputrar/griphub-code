@@ -411,7 +411,7 @@ export function DialogOpen(props: { sessions: SessionInfo[]; onLoad: (sessions: 
                       group: "Dialog",
                       run: back,
                     },
-                    { bind: "ctrl+n", title: "New worktree", group: "Dialog", run: newWorktree },
+                    { bind: "ctrl+n", title: "Worktree baru", group: "Dialog", run: newWorktree },
                   ]
                 : []),
             ]}
@@ -448,9 +448,9 @@ export function DialogOpen(props: { sessions: SessionInfo[]; onLoad: (sessions: 
       >
         <DialogPrompt
           size="large"
-          title={`${projectName(data.project.get(projectID()!)) ?? "Project"} / New worktree`}
-          placeholder="Worktree name (optional)"
-          description={() => <text fg={theme.text.muted}>Leave blank for a random name.</text>}
+          title={`${projectName(data.project.get(projectID()!)) ?? "Project"} / Worktree baru`}
+          placeholder="Nama worktree (opsional)"
+          description={() => <text fg={theme.text.muted}>Biarkan kosong untuk nama acak.</text>}
           busy={creating()}
           busyText="Membuat worktree…"
           onCancel={cancelCreation}

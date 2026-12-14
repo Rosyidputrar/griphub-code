@@ -38,7 +38,7 @@ export function DialogImagePreview(props: { images: readonly ImagePreviewItem[];
   return (
     <DialogLayout
       id="prompt-image-viewer"
-      header={<DialogHeader title={`Image ${index() + 1} of ${props.images.length}`} />}
+      header={<DialogHeader title={`Gambar ${index() + 1} dari ${props.images.length}`} />}
       footer={{
         actions: {
           primary:
@@ -52,7 +52,7 @@ export function DialogImagePreview(props: { images: readonly ImagePreviewItem[];
         get children() {
           return (
             <text fg={media.failed() ? theme.text.feedback.error.base : theme.text.muted} wrapMode="none" truncate>
-              {media.failed() ? "Tanpa pratinjau" : (current().mention?.text ?? `Image ${index() + 1}`)}
+              {media.failed() ? "Tanpa pratinjau" : (current().mention?.text ?? `Gambar ${index() + 1}`)}
             </text>
           )
         },
@@ -63,7 +63,7 @@ export function DialogImagePreview(props: { images: readonly ImagePreviewItem[];
             {props.images.length > 1 ? "← previous" : ""}
           </text>
           <text fg={media.failed() ? theme.text.feedback.error.base : theme.text.muted} wrapMode="none" truncate>
-            {media.failed() ? "Tanpa pratinjau" : (current().mention?.text ?? `Image ${index() + 1}`)}
+            {media.failed() ? "Tanpa pratinjau" : (current().mention?.text ?? `Gambar ${index() + 1}`)}
           </text>
           <text fg={theme.text.muted} onMouseUp={() => move(1)}>
             {props.images.length > 1 ? "next →" : ""}
