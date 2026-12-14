@@ -14,7 +14,7 @@ usage() {
 }
 
 # Mask a matched value so the full secret is never printed.
-# Example: sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 -> sk-A...2345
+# Example: sk-<redacted> -> sk-A…2345 (the full value is never printed)
 mask() {
   value=$1
   length=${#value}
