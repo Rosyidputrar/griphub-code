@@ -49,7 +49,7 @@ const decodeManifestVersion = Schema.decodeUnknownOption(
 )
 
 const installNames: Record<Method, string> = {
-  curl: "The OpenCode installer",
+  curl: "Installer griphub",
   npm: "npm",
   pnpm: "pnpm",
   bun: "Bun",
@@ -264,16 +264,29 @@ const make = Effect.gen(function* () {
       )
   })
 
-  const curlPath = path.resolve(
-    global.home,
-    ".opencode",
-    "bin",
-    process.platform === "win32" ? "opencode.exe" : "opencode",
+  // The griphub installer writes its own binary to ~/.local/bin (POSIX) or %LOCALAPPDATA%\griphub (Windows), and an
+  // older variant used ~/.cache/griphub/bin. GRIPHUB_INSTALL_DIR overrides the POSIX directory. Upstream's installer
+  // still targets ~/.opencode/bin, so that candidate stays for copies this build did not install.
+  const curlName = process.platform === "win32" ? "griphub.exe" : "griphub"
+  const curlDirectories = [
+    path.join(global.home, ".local", "bin"),
+    path.join(global.home, ".cache", "griphub", "bin"),
+  ]
+  const installDirectory = process.env.GRIPHUB_INSTALL_DIR?.trim()
+  if (installDirectory) curlDirectories.push(path.resolve(installDirectory))
+  if (process.platform === "win32" && process.env.LOCALAPPDATA)
+    curlDirectories.push(path.join(process.env.LOCALAPPDATA, "griphub"))
+  const curlCandidates = [
+    ...curlDirectories.map((directory) => path.join(directory, curlName)),
+    path.join(global.home, ".opencode", "bin", process.platform === "win32" ? "opencode.exe" : "opencode"),
+  ]
+  // Compare real paths so a symlinked home or install directory still matches the running copy.
+  const curlBinaries = yield* Effect.forEach(curlCandidates, (candidate) =>
+    fs.realPath(candidate).pipe(Effect.orElseSucceed(() => candidate)),
   )
-  const curlBinary = yield* fs.realPath(curlPath).pipe(Effect.orElseSucceed(() => curlPath))
 
   const method = Effect.fnUntraced(function* () {
-    if (executable === curlBinary) return "curl"
+    if (curlBinaries.includes(executable)) return "curl"
     if (installedFormula) return "brew"
     if (installedWinget) return "winget"
     if (!installedPackage || installedOwner) return
@@ -427,7 +440,7 @@ const make = Effect.gen(function* () {
     // Only the installed binary is at stake; source checkouts run inside bun or node.
     const owned =
       method === "curl"
-        ? executable === curlBinary
+        ? curlBinaries.includes(executable)
         : method === "winget"
           ? installedWinget
           : installedPackage !== undefined

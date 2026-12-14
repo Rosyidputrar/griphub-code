@@ -6,10 +6,12 @@ import { AppProcess } from "@opencode/util/process"
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test"
 import { Effect, FileSystem, Layer, PlatformError, Stream } from "effect"
 import { ChildProcessSpawner } from "effect/process"
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { Updater } from "../src/services/updater"
 import { testEffect } from "../../core/test/lib/effect"
+import { isolatedEnv } from "./fixture/environment"
 
 // Updates are fail-closed unless a feed is configured, and these tests cover the feed-enabled paths.
 // Keep the opt-in scoped to this file: the test runner uses --no-isolate, so module scope would leak.
@@ -183,6 +185,20 @@ function fixture(
 
 const windows = process.platform === "win32" ? it.live : it.live.skip
 const unix = process.platform === "win32" ? it.live.skip : it.live
+
+const scopedEnv = (name: string, value: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const previous = process.env[name]
+      process.env[name] = value
+      return previous
+    }),
+    (previous) =>
+      Effect.sync(() => {
+        if (previous === undefined) delete process.env[name]
+        else process.env[name] = previous
+      }),
+  )
 
 const installs = [
   {
@@ -737,6 +753,105 @@ unix("curl method detection resolves symlinked home directories", () =>
   }),
 )
 
+unix("the griphub installer binary at ~/.local/bin is the curl method", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture(
+      () => ({}),
+      "@opencode/cli",
+      false,
+      "griphub-code",
+      undefined,
+      (_root, home) => Effect.succeed(path.join(home, ".local", "bin", "griphub")),
+    )
+    expect(yield* test.updater.method()).toBe("curl")
+    expect(test.commands).toEqual([])
+  }),
+)
+
+unix("the legacy ~/.cache/griphub/bin binary is the curl method", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture(
+      () => ({}),
+      "@opencode/cli",
+      false,
+      "griphub-code",
+      undefined,
+      (_root, home) => Effect.succeed(path.join(home, ".cache", "griphub", "bin", "griphub")),
+    )
+    expect(yield* test.updater.method()).toBe("curl")
+  }),
+)
+
+unix("GRIPHUB_INSTALL_DIR names the griphub installer directory", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const install = yield* fs.makeTempDirectoryScoped({ prefix: "griphub-install-" })
+    yield* scopedEnv("GRIPHUB_INSTALL_DIR", install)
+    const test = yield* fixture(
+      () => ({}),
+      "@opencode/cli",
+      false,
+      "griphub-code",
+      undefined,
+      () => Effect.succeed(path.join(install, "griphub")),
+    )
+    expect(yield* test.updater.method()).toBe("curl")
+  }),
+)
+
+unix("a symlinked home still resolves the griphub installer binary", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture(
+      () => ({}),
+      "@opencode/cli",
+      false,
+      "griphub-code",
+      undefined,
+      (root, home) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const realHome = path.join(root, "real-home")
+          const bin = path.join(realHome, ".local", "bin", "griphub")
+          yield* fs.makeDirectory(path.dirname(bin), { recursive: true })
+          yield* fs.symlink(realHome, home)
+          return bin
+        }),
+    )
+    expect(yield* test.updater.method()).toBe("curl")
+  }),
+)
+
+unix("upstream ~/.opencode/bin/opencode remains the curl method", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture(
+      () => ({}),
+      "@opencode/cli",
+      false,
+      "griphub-code",
+      undefined,
+      (_root, home) => Effect.succeed(path.join(home, ".opencode", "bin", "opencode")),
+    )
+    expect(yield* test.updater.method()).toBe("curl")
+  }),
+)
+
+windows("the griphub installer binary under LOCALAPPDATA is the curl method", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const localAppData = yield* fs.makeTempDirectoryScoped({ prefix: "griphub-localappdata-" })
+    yield* scopedEnv("LOCALAPPDATA", localAppData)
+    const test = yield* fixture(
+      () => ({}),
+      "@opencode/cli",
+      false,
+      "griphub-code",
+      undefined,
+      () => Effect.succeed(path.join(localAppData, "griphub", "griphub.exe")),
+    )
+    expect(yield* test.updater.method()).toBe("curl")
+  }),
+)
+
 windows("windows leaves a source checkout's runtime alone", () =>
   Effect.gen(function* () {
     const layout = { cache: "" }
@@ -762,6 +877,86 @@ unix("other platforms never link the running binary", () =>
     expect(yield* test.fs.readFileString(test.executable)).toBe("binary")
   }),
 )
+
+const uninstallFixture = path.join(import.meta.dir, "fixture", "uninstall.ts")
+
+async function runUninstall(args: ReadonlyArray<string>) {
+  const root = mkdtempSync(path.join(os.tmpdir(), "griphub-uninstall-"))
+  const home = path.join(root, "home")
+  const binary = path.join(home, ".local", "bin", "griphub")
+  mkdirSync(path.dirname(binary), { recursive: true })
+  writeFileSync(binary, "binary")
+  for (const [directory, name] of [
+    ["cache", "cache.txt"],
+    ["data", "data.txt"],
+    ["config", "config.json"],
+    ["state", "state.json"],
+  ] as const) {
+    mkdirSync(path.join(root, directory), { recursive: true })
+    writeFileSync(path.join(root, directory, name), directory)
+  }
+  try {
+    const child = Bun.spawn([process.execPath, uninstallFixture, ...args], {
+      cwd: path.join(import.meta.dir, ".."),
+      env: isolatedEnv(root, { UNINSTALL_TEST_ROOT: root }),
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
+    return { stdout, stderr, code, root, home, binary }
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true })
+    throw error
+  }
+}
+
+const unixTest = process.platform === "win32" ? test.skip : test
+const windowsTest = process.platform === "win32" ? test : test.skip
+
+test("uninstall --dry-run reports the curl binary it will remove", async () => {
+  const result = await runUninstall(["--dry-run"])
+  try {
+    expect(result.code, result.stderr).toBe(0)
+    expect(result.stdout).toContain("Uninstall griphub code")
+    expect(result.stdout).toContain("Installation method: curl")
+    expect(result.stdout).toContain("shared by griphub code versions and channels")
+    expect(result.stdout).toContain(`Binary: ${result.binary} (will be removed)`)
+    expect(result.stdout).toContain("Dry run - no changes made")
+    expect(existsSync(result.binary)).toBe(true)
+  } finally {
+    rmSync(result.root, { recursive: true, force: true })
+  }
+})
+
+unixTest("uninstall removes the curl binary and keeps data, config, and state", async () => {
+  const result = await runUninstall(["--force"])
+  try {
+    expect(result.code, result.stderr).toBe(0)
+    expect(result.stdout).toContain("Removed binary")
+    expect(existsSync(result.binary)).toBe(false)
+    expect(existsSync(path.join(result.root, "cache"))).toBe(false)
+    expect(readFileSync(path.join(result.root, "data", "data.txt"), "utf8")).toBe("data")
+    expect(readFileSync(path.join(result.root, "config", "config.json"), "utf8")).toBe("config")
+    expect(readFileSync(path.join(result.root, "state", "state.json"), "utf8")).toBe("state")
+  } finally {
+    rmSync(result.root, { recursive: true, force: true })
+  }
+})
+
+windowsTest("uninstall leaves the running binary for a manual delete on Windows", async () => {
+  const result = await runUninstall(["--force"])
+  try {
+    expect(result.code, result.stderr).toBe(0)
+    expect(result.stdout).toContain(`del "${result.binary}"`)
+    expect(existsSync(result.binary)).toBe(true)
+  } finally {
+    rmSync(result.root, { recursive: true, force: true })
+  }
+})
 
 test("Node distribution honors the compile-time CLI name", async () => {
   const child = Bun.spawn(

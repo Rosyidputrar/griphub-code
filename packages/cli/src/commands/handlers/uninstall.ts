@@ -14,12 +14,22 @@ import { errorMessage } from "../../util/error"
 export default Runtime.handler(
   Commands.commands.uninstall,
   Effect.fn("cli.uninstall")(function* (input) {
-    intro("Uninstall OpenCode")
+    intro("Uninstall griphub code")
     const fs = yield* FileSystem.FileSystem
     const global = yield* Global.Service
     const updater = yield* Updater.Service
     const method = yield* updater.method()
     const removal = method ? updater.removal(method) : undefined
+    // The curl installer owns the running binary itself. Package managers own their copies, and source checkouts run
+    // inside bun or node, so neither removes process.execPath.
+    const binary = method === "curl" ? process.execPath : undefined
+    const binaryDirectory = binary ? path.dirname(binary) : undefined
+    // Upstream and the earlier griphub installer added these directories to shell configs. ~/.local/bin belongs to the
+    // user's own shell setup, so it is never removed.
+    const legacyPath =
+      binaryDirectory !== undefined &&
+      (binaryDirectory === path.join(global.home, ".opencode", "bin") ||
+        binaryDirectory === path.join(global.home, ".cache", "griphub", "bin"))
     // Data, config, and state hold sessions, credentials, settings, and prompt history; uninstall only removes the cache.
     // All channels share the cache. Stop background services before deleting it.
     // Read registrations directly: ServiceConfig.options() can migrate files even during a dry run.
@@ -29,14 +39,17 @@ export default Runtime.handler(
     const shell = method === "curl" ? yield* shellConfigs(global.home) : []
 
     log.info(`Installation method: ${method ?? "unknown"}`)
-    log.message("The following global files will be removed (shared by OpenCode versions and channels):")
+    log.message("The following global files will be removed (shared by griphub code versions and channels):")
     if (yield* fs.exists(global.cache)) log.info(`  Cache: ${global.cache}`)
     services.forEach((name) =>
       log.info(`  Stop background service and persistent terminals: ${path.join(global.state, name)}`),
     )
     shell.forEach((file) => log.info(`  Shell PATH: ${file}`))
     if (removal) log.info(`  Package: ${removal.command.join(" ")}`)
-    if (method === "curl") log.info(`  Binary (manual removal): ${process.execPath}`)
+    if (binary)
+      log.info(
+        `  Binary: ${binary}${process.platform === "win32" ? " (manual removal after this process exits)" : " (will be removed)"}`,
+      )
     if (!method) log.warn("Could not detect the installation method. Remove the installation manually after cleanup.")
 
     if (input.dryRun) {
@@ -70,7 +83,7 @@ export default Runtime.handler(
       )
     }
 
-    // Links that keep an older OpenCode replaceable may still run; move them so the cache can go.
+    // Links that keep an older griphub code copy replaceable may still run; move them so the cache can go.
     if (process.platform === "win32") yield* RetainedImage.relocate(global.cache, global.tmp)
     const errors: string[] = []
     progress.start("Removing Cache...")
@@ -108,10 +121,27 @@ export default Runtime.handler(
         ),
       )
     }
-    if (method === "curl") {
-      log.message("To finish removing the binary, run:")
-      log.info(`  rm '${process.execPath.replaceAll("'", "'\\''")}'`)
+    if (binary) {
+      if (process.platform === "win32") {
+        // Windows refuses to delete the image the process is running from, and moving it would strand a link the next
+        // process cannot sweep. Report the exact path instead so the user removes it once this process exits.
+        log.message("Windows cannot delete the running binary. After this process exits, run:")
+        log.info(`  del "${binary}"`)
+      } else {
+        progress.start("Removing binary...")
+        yield* fs.remove(binary).pipe(
+          Effect.tap(() => Effect.sync(() => progress.stop("Removed binary"))),
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              progress.stop("Failed to remove binary", 1)
+              errors.push(`Binary ${binary}: ${errorMessage(error)}`)
+            }),
+          ),
+        )
+      }
     }
+    if (legacyPath && binaryDirectory && process.env.PATH?.split(path.delimiter).includes(binaryDirectory))
+      log.info(`Remove the legacy ${binaryDirectory} PATH entry from your shell profile if it is still there.`)
     if (errors.length) yield* Effect.fail(new Error(errors.join("\n")))
     outro("Done")
   }, handlePromptErrors),
@@ -120,8 +150,13 @@ export default Runtime.handler(
 const shellConfigs = Effect.fnUntraced(function* (home: string) {
   const fs = yield* FileSystem.FileSystem
   const bin = path.dirname(process.execPath)
-  // V1 and V2 curl installs share a PATH entry; retain it while another binary uses it.
-  if ((yield* fs.readDirectory(bin)).some((name) => name !== path.basename(process.execPath))) return []
+  // V1 and V2 curl installs shared a PATH entry; retain it while another binary uses it. ~/.local/bin is generic, so
+  // the guard does not apply there and only the legacy entries above are removed.
+  if (
+    (bin === path.join(home, ".opencode", "bin") || bin === path.join(home, ".cache", "griphub", "bin")) &&
+    (yield* fs.readDirectory(bin)).some((name) => name !== path.basename(process.execPath))
+  )
+    return []
   const xdg = process.env.XDG_CONFIG_HOME || path.join(home, ".config")
   const zsh = process.env.ZDOTDIR || home
   const candidates: Record<string, string[]> = {
