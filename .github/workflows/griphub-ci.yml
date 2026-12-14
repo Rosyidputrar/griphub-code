@@ -1,0 +1,53 @@
+name: griphub-ci
+
+on:
+  push:
+    branches: [griphub-v0, main]
+  pull_request:
+    branches: [griphub-v0, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: typecheck and focused tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Bun 1.4.4
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint and typecheck
+        run: bun run check
+
+      - name: Test GripHub provider budget and chain (core)
+        working-directory: packages/core
+        run: bun test test/plugin/provider/griphub-budget.test.ts test/plugin/provider/griphub-chain.test.ts
+
+      - name: Test preload behavior (core)
+        working-directory: packages/core
+        run: bun run script/test.ts test/preload.test.ts
+
+      - name: Test raster logo rendering (tui)
+        working-directory: packages/tui
+        run: bun test test/component/raster-logo.test.tsx
+
+      - name: Test CLI packaging (cli)
+        working-directory: packages/cli
+        run: bun test test/pack.test.ts
