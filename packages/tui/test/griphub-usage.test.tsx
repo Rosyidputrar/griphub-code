@@ -17,13 +17,13 @@ const snapshot: Snapshot = {
   models: [{ id: "glm-5.4", healthy: true, creditsPerMillion: 2, floorCredits: 1 }],
 }
 
-async function frame(usage?: Snapshot) {
+async function frame(usage?: Snapshot, props: { model?: string; effort?: string } = {}) {
   const app = await testRender(
     () => (
       <TestTuiContexts>
         <ConfigProvider config={createTuiResolvedConfig()}>
           <ThemeProvider mode="dark" source={emptyThemeSource}>
-            <GriphubStatus usage={usage} />
+            <GriphubStatus usage={usage} {...props} />
           </ThemeProvider>
         </ConfigProvider>
       </TestTuiContexts>
@@ -80,4 +80,14 @@ test("the status line stays hidden without a snapshot", async () => {
   const output = await frame()
   expect(output).not.toContain("saldo")
   expect(output).not.toContain("Rp")
+})
+
+test("the status line appends the selected model and effort", async () => {
+  const output = await frame(snapshot, { model: "glm-5.4", effort: "high" })
+  expect(output.trim()).toBe("● up · saldo Rp13.950 · glm-5.4 · high")
+})
+
+test("unknown model and effort are omitted from the status line", async () => {
+  const output = await frame(snapshot)
+  expect(output.trim()).toBe("● up · saldo Rp13.950")
 })

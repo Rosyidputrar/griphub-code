@@ -17,7 +17,7 @@ import { useUpdateNotification } from "../context/update-notification"
 import { useExit } from "../context/exit"
 import { FadeInText } from "../component/fade-in-text"
 import { Stack } from "../design/primitives"
-import { densityFor, gap, space } from "../design/tokens"
+import { densityFor, gap, measureFor, space } from "../design/tokens"
 import { copy } from "../copy"
 import { createGriphubUsage, formatRupiah, health, type Snapshot } from "../griphub-usage"
 
@@ -38,6 +38,7 @@ export function Home() {
   const location = useLocation()
   const dimensions = useTerminalDimensions()
   const theme = useTheme()
+  const update = useUpdateNotification()
   const usage = createGriphubUsage()
   const [logoWidth, setLogoWidth] = createSignal(0)
   // Global MCP elicitations can arrive without a session route, so keep them reachable from Home.
@@ -46,6 +47,8 @@ export function Home() {
   const models = createMemo(() => data.location.model.list(location.ref) ?? [])
   const modelsLoaded = createMemo(() => models().length > 0)
   const griphubConnected = createMemo(() => models().some((model) => model.providerID === "griphub"))
+  const selection = createMemo(() => local.model.selection())
+
   let sent = false
 
   // Track only the route location and (when absent) the default location; location.set
@@ -114,20 +117,32 @@ export function Home() {
           <Show when={usage()} keyed>
             {(snapshot) => (
               <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
-                <GriphubStatus usage={snapshot} />
+                <GriphubStatus usage={snapshot} model={selection()?.modelID} effort={selection()?.variant} />
               </box>
             )}
           </Show>
+          <Show when={update.notification()}>
+            <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
+              <UpdateNotification width={logoWidth()} />
+            </box>
+          </Show>
           <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
-            <UpdateNotification width={logoWidth()} />
-          </box>
-          <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
-            <box width="100%" maxWidth={75} zIndex={1000} flexShrink={0} position="relative">
+            <box
+              width="100%"
+              maxWidth={measureFor(dimensions().width)}
+              zIndex={1000}
+              flexShrink={0}
+              position="relative"
+            >
               <Prompt ref={bind} placeholders={placeholder} disabled={forms().length > 0} />
             </box>
           </box>
           <Show when={!griphubConnected() && modelsLoaded()}>
-            <OnboardingHint connected={griphubConnected()} loaded={modelsLoaded()} />
+            <OnboardingHint
+              connected={griphubConnected()}
+              loaded={modelsLoaded()}
+              compact={dimensions().height < 30}
+            />
           </Show>
           <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
             <text fg={theme.text.muted}>{copy.empty.home}</text>
@@ -154,7 +169,7 @@ export function Home() {
   )
 }
 
-export function GriphubStatus(props: { usage?: Snapshot }) {
+export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?: string }) {
   const theme = useTheme()
   return (
     <Show when={props.usage}>
@@ -174,6 +189,8 @@ export function GriphubStatus(props: { usage?: Snapshot }) {
               {state() === "up" ? "● up" : "○ down"}
             </span>
             {balance() ? ` · saldo ${balance()}` : ""}
+            {props.model ? ` · ${props.model}` : ""}
+            {props.effort ? ` · ${props.effort}` : ""}
           </text>
         )
       }}

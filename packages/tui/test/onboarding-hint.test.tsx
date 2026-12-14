@@ -8,7 +8,7 @@ import { emptyThemeSource } from "./fixture/fixture"
 import { TestTuiContexts } from "./fixture/tui-environment"
 import { createTuiResolvedConfig } from "./fixture/tui-runtime"
 
-async function frame(props: { connected: boolean; loaded: boolean }) {
+async function frame(props: { connected: boolean; loaded: boolean; compact?: boolean }) {
   const app = await testRender(
     () => (
       <TestTuiContexts>
@@ -46,4 +46,27 @@ test("a disconnected, loaded catalog shows the onboarding steps", async () => {
   expect(output).toContain("API key")
   expect(output).not.toContain("Rp")
   expect(output).not.toMatch(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
+})
+
+const visibleLines = (output: string) => output.split("\n").filter((line) => line.trim().length > 0)
+
+test("the full hint uses five lines", async () => {
+  const output = await frame({ connected: false, loaded: true })
+  expect(visibleLines(output)).toHaveLength(5)
+  expect(output).toContain("1. Jalankan")
+  expect(output).toContain("2. Tempel API key GripHub")
+  expect(output).toContain("Saldo tampil otomatis setelah terhubung.")
+})
+
+test("the compact hint uses only the title and the connect line", async () => {
+  const output = await frame({ connected: false, loaded: true, compact: true })
+  const lines = visibleLines(output)
+  expect(lines).toHaveLength(2)
+  expect(lines[0]).toContain("Hubungkan GripHub")
+  expect(lines[1]).toContain("/connect")
+  expect(lines[1]).toContain("lalu tempel API key")
+  expect(output).not.toContain("1. Jalankan")
+  expect(output).not.toContain("Tempel API key GripHub")
+  expect(output).not.toContain("Saldo tampil otomatis")
+  expect(output).not.toContain("Rp")
 })

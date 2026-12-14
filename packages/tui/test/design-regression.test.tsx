@@ -10,6 +10,10 @@ import { SessionHeader } from "../src/routes/session/session-header"
 import { emptyThemeSource } from "./fixture/fixture"
 import { TestTuiContexts } from "./fixture/tui-environment"
 import { createTuiResolvedConfig } from "./fixture/tui-runtime"
+import { createAppFixture } from "./fixture/app"
+import { model } from "./fixture/local"
+import { json, worktree } from "./fixture/tui-client"
+import { takeDraft } from "../src/component/prompt/draft-stash"
 
 async function frame(content: () => JSX.Element, size: { width: number; height: number }) {
   const app = await testRender(
@@ -62,4 +66,33 @@ test("the raster logo draws block glyphs at 80x24", async () => {
   const output = await frame(() => <RasterLogo animate={false} />, { width: 80, height: 24 })
   expect(output.trim().length).toBeGreaterThan(0)
   expect(output).toMatch(/[█▀▄]/u)
+})
+
+test("Home at 80x24 fits the compact onboarding hint without clipping", async () => {
+  takeDraft(undefined)
+  await using setup = await createAppFixture({
+    width: 80,
+    height: 24,
+    fetch: (url) => {
+      if (url.pathname !== "/api/model") return
+      return json({ location: { directory: worktree }, data: [model("other-model")] })
+    },
+  })
+  await setup.ready
+
+  const output = await setup.waitForFrame((frame) => frame.includes("Hubungkan GripHub"))
+
+  expect(output).toContain("Hubungkan GripHub")
+  expect(output).toContain("/connect")
+  expect(output).toContain("lalu tempel API key")
+  expect(output).not.toContain("1. Jalankan")
+  expect(output).not.toContain("Saldo tampil otomatis")
+
+  const rows = output.split("\n")
+  const title = rows.findIndex((line) => line.includes("Hubungkan GripHub"))
+  const connect = rows.findIndex((line) => line.includes("/connect"))
+  expect(title).toBeGreaterThanOrEqual(0)
+  expect(connect).toBe(title + 1)
+  expect(rows[title]).not.toContain("/connect")
+  expect(rows[connect]).toContain("Jalankan /connect lalu tempel API key")
 })
