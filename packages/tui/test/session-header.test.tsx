@@ -142,6 +142,11 @@ test("usage shows a limit only from the model that produced it", () => {
     used: 42_000,
     limit: undefined,
   })
+  // A model fixture without a limit must not turn the header into a crash; the usage shows without a ceiling.
+  expect(headerUsage({ used: 42_000, limit: undefined, usedModel: glm, selectedModel: glm })).toEqual({
+    used: 42_000,
+    limit: undefined,
+  })
 })
 
 test("a reroute label joins the configured and actual model with an arrow", () => {

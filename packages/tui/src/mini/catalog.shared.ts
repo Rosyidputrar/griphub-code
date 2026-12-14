@@ -63,10 +63,11 @@ export function runProviders(providers: CurrentProvider[], models: CurrentModel[
       models: {},
     }
     const cost = defaultCost(model)
+    const context = model.limit?.context
     provider.models[model.id] = {
       name: model.name,
       cost: cost === undefined ? undefined : { input: cost },
-      limit: { context: model.limit.context },
+      ...(context === undefined ? {} : { limit: { context } }),
       status: model.status,
       variants: Object.fromEntries((model.variants ?? []).map((variant) => [variant.id, {}])),
     }

@@ -82,6 +82,16 @@ describe("util.usage-limits", () => {
     expect(level(100)).toBe("reached")
   })
 
+  test("a model without a context limit still yields a usage level", () => {
+    const usage = modelUsage(info(budget({ id: "all", spent: 80 })), sol, served)!
+    const withoutLimit = { ...sol, limit: undefined }
+    const withoutContext = { ...sol, limit: { context: 0 } }
+
+    expect(usageLevel(usage, withoutLimit)).toBe("plenty")
+    expect(usageLevel(usage, withoutContext)).toBe("plenty")
+    expect(usageLevel({ ...usage, left: 0 }, withoutLimit)).toBe("reached")
+  })
+
   test("writes dollars and resets the way limits read", () => {
     expect([6, 1.2, 0.004, 0, 1240].map(formatDollars)).toEqual(["$6", "$1.20", "<$0.01", "$0", "$1,240"])
 

@@ -335,7 +335,7 @@ export function Session(props: {
       : undefined
     const usage = headerUsage({
       used: tokens !== undefined && tokens > 0 ? tokens : undefined,
-      limit: model?.limit.context,
+      limit: model?.limit?.context,
       usedModel: last?.model,
       selectedModel: model ? { providerID: model.providerID, id: model.id } : undefined,
     })

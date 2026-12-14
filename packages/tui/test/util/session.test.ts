@@ -1,8 +1,35 @@
-import type { JobInfo, SessionMessageInfo } from "@opencode/client"
+import type { JobInfo, ModelInfo, SessionMessageInfo } from "@opencode/client"
 import { describe, expect, test } from "bun:test"
-import { sessionFamily, ownedJobs, scriptLabel } from "../../src/util/session"
+import { contextUsage, sessionFamily, ownedJobs, scriptLabel } from "../../src/util/session"
+
+function assistant(providerID: string, id: string, tokens: number) {
+  return {
+    id: "msg",
+    type: "assistant",
+    model: { providerID, id },
+    tokens: { input: tokens, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+  } as unknown as SessionMessageInfo
+}
+
+function model(providerID: string, id: string, limit?: { context: number }) {
+  return { providerID, id, limit } as unknown as ModelInfo
+}
 
 describe("util.session", () => {
+  test("computes context usage, and leaves the percent unknown without a context limit", () => {
+    const messages = [assistant("griphub", "glm-5.4", 42_000)]
+
+    expect(contextUsage(messages, [model("griphub", "glm-5.4", { context: 200_000 })])).toEqual({
+      tokens: 42_000,
+      percent: 21,
+    })
+    expect(contextUsage(messages, [model("griphub", "glm-5.4")])).toEqual({
+      tokens: 42_000,
+      percent: undefined,
+    })
+    expect(contextUsage(messages, undefined)).toEqual({ tokens: 42_000, percent: undefined })
+  })
+
   test("flattens nested subagents from any session in the family", () => {
     const sessions = [
       { id: "root" },

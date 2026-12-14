@@ -6,7 +6,7 @@ export type LimitedModel = {
   readonly id: string
   readonly providerID: string
   readonly cost: ReadonlyArray<{ readonly input: number }>
-  readonly limit: { readonly context: number }
+  readonly limit?: { readonly context: number }
 }
 
 export type LimitedProvider = { readonly id: string; readonly integrationID?: string }
@@ -65,7 +65,7 @@ export function modelUsage(
 
 export function usageLevel(usage: ModelUsage, model: LimitedModel): UsageLevel {
   if (usage.reached || usage.left <= 0) return "reached"
-  const request = (model.limit.context / 1_000_000) * (model.cost[0]?.input ?? 0)
+  const request = ((model.limit?.context ?? 0) / 1_000_000) * (model.cost[0]?.input ?? 0)
   if (usage.left < request) return "out"
   if (usage.left < request * 3) return "low"
   return "plenty"

@@ -101,12 +101,14 @@ export function ModelDetail(props: {
     if (!quote && isFreeModel(props.model)) return "Free"
     return formatModelPrice(props.model, quote)
   }
-  const facts = () =>
-    [
+  const facts = () => {
+    const context = props.model.limit?.context
+    return [
       props.model.capabilities.input.map(modality).join(", "),
-      tokens(props.model.limit.context),
+      ...(context === undefined ? [] : [tokens(context)]),
       ...(props.model.variants.length > 0 ? ["Reasoning"] : []),
     ].filter(Boolean)
+  }
   const list = (items: string[]) => (
     <text fg={theme.text.muted} wrapMode="none" flexShrink={0}>
       <For each={items}>
