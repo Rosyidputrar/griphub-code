@@ -18,6 +18,7 @@ import { FadeInText } from "../component/fade-in-text"
 import { Stack } from "../design/primitives"
 import { densityFor, gap, space } from "../design/tokens"
 import { copy } from "../copy"
+import { createGriphubUsage, formatRupiah, health, type Snapshot } from "../griphub-usage"
 
 const placeholder = {
   normal: copy.prompt.home,
@@ -36,6 +37,7 @@ export function Home() {
   const location = useLocation()
   const dimensions = useTerminalDimensions()
   const theme = useTheme()
+  const usage = createGriphubUsage()
   const [logoWidth, setLogoWidth] = createSignal(0)
   // Global MCP elicitations can arrive without a session route, so keep them reachable from Home.
   const currentLocation = () => route.location ?? data.location.default()
@@ -105,6 +107,13 @@ export function Home() {
             </box>
             <text fg={theme.text.muted}>{copy.home.tagline}</text>
           </box>
+          <Show when={usage()} keyed>
+            {(snapshot) => (
+              <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
+                <GriphubStatus usage={snapshot} />
+              </box>
+            )}
+          </Show>
           <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
             <UpdateNotification width={logoWidth()} />
           </box>
@@ -135,6 +144,33 @@ export function Home() {
         }}
       </Show>
     </>
+  )
+}
+
+export function GriphubStatus(props: { usage?: Snapshot }) {
+  const theme = useTheme()
+  return (
+    <Show when={props.usage}>
+      {(usage) => {
+        const state = () => health(usage().models)
+        const balance = () => {
+          const value = usage().balance
+          return value === null ? undefined : formatRupiah(value)
+        }
+        return (
+          <text fg={theme.text.muted}>
+            <span
+              style={{
+                fg: state() === "up" ? theme.text.feedback.success.base : theme.text.feedback.error.base,
+              }}
+            >
+              {state() === "up" ? "● up" : "○ down"}
+            </span>
+            {balance() ? ` · saldo ${balance()}` : ""}
+          </text>
+        )
+      }}
+    </Show>
   )
 }
 

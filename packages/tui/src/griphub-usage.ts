@@ -1,0 +1,98 @@
+import { createSignal, onCleanup, onMount } from "solid-js"
+import path from "node:path"
+import { Global } from "@opencode/util/global"
+
+export type Model = {
+  readonly id: string
+  readonly healthy: boolean
+  readonly creditsPerMillion: number | null
+  readonly floorCredits: number | null
+}
+
+export type Snapshot = {
+  readonly updatedAt: string
+  readonly balance: number | null
+  readonly discountRate: number | null
+  readonly creditExpiresAt: string | null
+  readonly models: readonly Model[]
+}
+
+const FILE = "usage.json"
+const CREDIT_RUPIAH = 300
+const POLL_INTERVAL = 5_000
+const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
+
+const isRecord = (input: unknown): input is Record<string, unknown> =>
+  typeof input === "object" && input !== null && !Array.isArray(input)
+
+const numberOrNull = (input: unknown) =>
+  typeof input === "number" && Number.isFinite(input) ? input : null
+
+const stringOrNull = (input: unknown) => (typeof input === "string" ? input : null)
+
+function model(input: unknown): Model | undefined {
+  if (!isRecord(input) || typeof input.id !== "string" || typeof input.healthy !== "boolean") return undefined
+  return {
+    id: input.id,
+    healthy: input.healthy,
+    creditsPerMillion: numberOrNull(input.creditsPerMillion),
+    floorCredits: numberOrNull(input.floorCredits),
+  }
+}
+
+/** Reads the written snapshot leniently: a malformed file is absent data, not a crash. */
+export function parse(input: unknown): Snapshot | undefined {
+  if (!isRecord(input) || typeof input.updatedAt !== "string" || !Array.isArray(input.models)) return undefined
+  return {
+    updatedAt: input.updatedAt,
+    balance: numberOrNull(input.balance),
+    discountRate: numberOrNull(input.discountRate),
+    creditExpiresAt: stringOrNull(input.creditExpiresAt),
+    models: input.models.flatMap((item) => {
+      const entry = model(item)
+      return entry ? [entry] : []
+    }),
+  }
+}
+
+export async function read(target = Global.Path.data): Promise<Snapshot | undefined> {
+  const file = target.endsWith(".json") ? target : path.join(target, FILE)
+  return parse(await Bun.file(file).json().catch(() => undefined))
+}
+
+/** Credits are priced in rupiah at Rp300 each. */
+export function formatRupiah(credits: number) {
+  return `Rp${rupiah.format(credits * CREDIT_RUPIAH)}`
+}
+
+export function health(models: readonly Pick<Model, "healthy">[]): "up" | "down" {
+  return models.some((item) => item.healthy) ? "up" : "down"
+}
+
+/** Polls the shared snapshot so another process can refresh the balance while Home is open. */
+export function createGriphubUsage(target?: string) {
+  const [usage, setUsage] = createSignal<Snapshot | undefined>()
+  let closed = false
+  let timer: ReturnType<typeof setInterval> | undefined
+  let busy = false
+
+  const load = async () => {
+    if (busy) return
+    busy = true
+    const next = await read(target)
+    busy = false
+    if (!closed) setUsage(next)
+  }
+
+  onMount(() => {
+    void load()
+    timer = setInterval(() => void load(), POLL_INTERVAL)
+  })
+
+  onCleanup(() => {
+    closed = true
+    if (timer) clearInterval(timer)
+  })
+
+  return usage
+}
