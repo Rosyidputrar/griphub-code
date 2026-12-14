@@ -3,12 +3,18 @@ import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
 import { ConfigProvider } from "../src/config"
 import { ThemeProvider } from "../src/context/theme"
-import { SessionHeader, formatTokens, headerUsage } from "../src/routes/session/session-header"
+import { SessionHeader, formatTokens, headerUsage, rerouteLabel } from "../src/routes/session/session-header"
 import { emptyThemeSource } from "./fixture/fixture"
 import { TestTuiContexts } from "./fixture/tui-environment"
 import { createTuiResolvedConfig } from "./fixture/tui-runtime"
 
-async function frame(props: { model?: string; effort?: string; used?: number; limit?: number }) {
+async function frame(props: {
+  model?: string
+  reroute?: { from: string; to: string }
+  effort?: string
+  used?: number
+  limit?: number
+}) {
   const app = await testRender(
     () => (
       <TestTuiContexts>
@@ -71,4 +77,40 @@ test("usage shows a limit only from the model that produced it", () => {
     used: 42_000,
     limit: undefined,
   })
+})
+
+test("a reroute label joins the configured and actual model with an arrow", () => {
+  expect(rerouteLabel("deepseek-v4.1-flash", "glm-5.4")).toBe("deepseek-v4.1-flash → glm-5.4")
+})
+
+test("a reroute label has no arrow when the models are the same", () => {
+  expect(rerouteLabel("glm-5.4", "glm-5.4")).toBe("glm-5.4")
+  expect(rerouteLabel("glm-5.4", "glm-5.4")).not.toContain("→")
+})
+
+test("a reroute label truncates the configured model before the actual one", () => {
+  const label = rerouteLabel("deepseek-v4.1-flash-experimental-preview", "glm-5.4", 40)
+  expect(label.length).toBeLessThanOrEqual(40)
+  expect(label).toContain("→ glm-5.4")
+  expect(label.endsWith("glm-5.4")).toBe(true)
+  expect(rerouteLabel("a".repeat(60), "b".repeat(30), 80).length).toBeLessThanOrEqual(80)
+  expect(rerouteLabel("a".repeat(60), "b".repeat(30), 80)).toContain("…")
+})
+
+test("the header shows the actual model during a reroute and hides effort", async () => {
+  const output = await frame({
+    model: "deepseek-v4.1-flash",
+    effort: "high",
+    reroute: { from: "deepseek-v4.1-flash", to: "glm-5.4" },
+    used: 42_000,
+    limit: 200_000,
+  })
+  expect(output).toContain("● deepseek-v4.1-flash → glm-5.4 · 42k/200k")
+  expect(output).not.toContain("high")
+})
+
+test("the header has no arrow when the reroute target matches the configured model", async () => {
+  const output = await frame({ model: "glm-5.4", reroute: { from: "glm-5.4", to: "glm-5.4" } })
+  expect(output).toContain("● glm-5.4")
+  expect(output).not.toContain("→")
 })

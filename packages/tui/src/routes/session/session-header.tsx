@@ -1,6 +1,7 @@
 import { createMemo, For, Show } from "solid-js"
 import type { JSX } from "@opentui/solid"
 import { useTheme } from "../../context/theme"
+import { Locale } from "../../util/locale"
 
 export function formatTokens(value: number) {
   if (!Number.isFinite(value) || value < 0) return
@@ -32,11 +33,33 @@ export function headerUsage(input: {
 }
 
 /**
- * The one-line session header: model, effort and context usage. Unknown parts are omitted rather
- * than guessed, so a session without a model or usage renders nothing.
+ * The configured model and the model actually running, joined by an arrow. The running model is what the user is
+ * billed for, so it is shortened last. Equal models render without an arrow.
  */
-export function SessionHeader(props: { model?: string; effort?: string; used?: number; limit?: number }) {
+export function rerouteLabel(from: string, to: string, width = 80) {
+  if (from === to) return Locale.truncateWidth(from, width)
+  const arrow = " → "
+  const label = `${from}${arrow}${to}`
+  if (Locale.truncateWidth(label, width) === label) return label
+  const room = width - arrow.length - to.length
+  if (room >= 4) return `${Locale.truncateWidth(from, room)}${arrow}${to}`
+  return Locale.truncateWidth(label, width)
+}
+
+/**
+ * The one-line session header: model, effort and context usage. Unknown parts are omitted rather
+ * than guessed, so a session without a model or usage renders nothing. A rerouted step shows the
+ * actual model instead of the configured one, and drops effort because the fallback discards it.
+ */
+export function SessionHeader(props: {
+  model?: string
+  reroute?: { from: string; to: string }
+  effort?: string
+  used?: number
+  limit?: number
+}) {
   const theme = useTheme()
+  const model = createMemo(() => (props.reroute ? rerouteLabel(props.reroute.from, props.reroute.to) : props.model))
   const usage = createMemo(() => {
     if (props.used === undefined) return
     const used = formatTokens(props.used)
@@ -46,16 +69,16 @@ export function SessionHeader(props: { model?: string; effort?: string; used?: n
   })
   const parts = createMemo<JSX.Element[]>(() => {
     const list: JSX.Element[] = []
-    if (!props.model && usage() === undefined) return list
-    if (props.model) {
+    if (!model() && usage() === undefined) return list
+    if (model()) {
       list.push(
         <>
           <span style={{ fg: theme.text.action.primary.selected }}>●</span>
-          <span style={{ fg: theme.text.base }}> {props.model}</span>
+          <span style={{ fg: theme.text.base }}> {model()}</span>
         </>,
       )
     }
-    if (props.effort) list.push(<span style={{ fg: theme.text.muted }}>{props.effort}</span>)
+    if (props.effort && !props.reroute) list.push(<span style={{ fg: theme.text.muted }}>{props.effort}</span>)
     if (usage()) list.push(<span style={{ fg: theme.text.muted }}>{usage()}</span>)
     return list
   })

@@ -311,6 +311,20 @@ export function Session(props: {
   }))
   const contentWidth = createMemo(() => (props.width ?? dimensions().width - props.verticalTabsWidth) - 4)
   const models = createMemo(() => data.location.model.list(location()) ?? [])
+  const [reroute, setReroute] = createSignal<{ sessionID: string; from: string; to: string }>()
+  const selectedModel = createMemo(() => {
+    const selected = session()?.model
+    const selection = local.model.selection()
+    return {
+      providerID: selected?.providerID ?? selection?.providerID,
+      id: selected?.id ?? selection?.modelID,
+    }
+  })
+  const rerouteFor = createMemo(() => {
+    const signal = reroute()
+    if (!signal || signal.sessionID !== route.sessionID) return
+    return { from: signal.from, to: signal.to }
+  })
   const header = createMemo(() => {
     const selection = local.model.selection()
     const selected = session()?.model
@@ -329,11 +343,16 @@ export function Session(props: {
     })
     return {
       model: modelID,
+      reroute: rerouteFor(),
       effort: selected?.variant ?? selection?.variant,
       used: usage.used,
       limit: usage.limit,
     }
   })
+  // A reroute belongs to one selection: a new Session or a newly picked model must not keep a stale arrow.
+  createEffect(
+    on([() => route.sessionID, () => local.model.selection(), () => session()?.model], () => setReroute(undefined)),
+  )
 
   const scrollAcceleration = createMemo(() => getScrollAcceleration(config))
   const toast = useToast()
@@ -750,6 +769,28 @@ export function Session(props: {
   onCleanup(() => {
     sessionDisposed = true
   })
+  // A GripHub step may run a fallback model while the Session keeps the configured one. Show the model that actually
+  // ran and tell the user once per Session and target that it was switched.
+  const notifiedReroutes = new Set<string>()
+  onCleanup(
+    data.on("session.step.started", (event) => {
+      if (event.data.sessionID !== route.sessionID) return
+      if (event.data.model.providerID !== "griphub") return
+      const selected = selectedModel()
+      if (selected.providerID !== "griphub" || !selected.id) return
+      const to = event.data.model.id
+      if (to === selected.id) return
+      setReroute({ sessionID: event.data.sessionID, from: selected.id, to })
+      const key = `${event.data.sessionID}:${to}`
+      if (notifiedReroutes.has(key)) return
+      notifiedReroutes.add(key)
+      toast.show({
+        message: `dialihkan ke ${to} karena model sebelumnya sedang down`,
+        variant: "warning",
+        duration: 6000,
+      })
+    }),
+  )
   // Restore the prompt when the free allowance, an OpenCode Go limit or Go's standing stops it, and offer OpenCode Go on
   // the first free allowance hit in a day.
   onCleanup(

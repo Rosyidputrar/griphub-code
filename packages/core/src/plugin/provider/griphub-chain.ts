@@ -15,9 +15,23 @@ export type Health = {
   readonly healthy?: boolean
 }
 
-/** The requested model followed by the fallback chain, without duplicates. */
+export type Tier = "primary" | "fast"
+
+/** Which fallback list a model belongs to. Unknown models belong to neither. */
+export function tier(id: string): Tier | undefined {
+  if ((fast as readonly string[]).includes(id)) return "fast"
+  if ((primary as readonly string[]).includes(id)) return "primary"
+  return undefined
+}
+
+/**
+ * The requested model followed by the fallback chain, without duplicates. A fast request keeps trying cheap models
+ * before a 10x primary one, and a primary request keeps trying primary models before a cheap one.
+ */
 export function chain(requested: string) {
-  return [...new Set([requested, ...primary, ...fast])]
+  const requestedTier = tier(requested)
+  const groups = requestedTier === "fast" ? [fast, primary] : [primary, fast]
+  return [...new Set([...(requestedTier ? [requested] : []), ...groups.flat()])]
 }
 
 /**
