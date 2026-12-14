@@ -9,8 +9,12 @@ import { resolveThemeColors } from "./resolve"
 import { DEFAULT_THEMES, type Theme, type ThemeV1Json } from "./v1"
 import opencodeClassic from "./assets/v2/opencode-classic.json" with { type: "json" }
 import opencode from "./assets/v2/opencode.json" with { type: "json" }
+import griphub from "./assets/v2/griphub.json" with { type: "json" }
 
 export { DEFAULT_THEMES, type Theme, type ThemeV1Json } from "./v1"
+
+/** The theme used when config does not name one. */
+export const DEFAULT_THEME = "griphub"
 
 export type ThemeDocumentSource = Record<string, unknown>
 
@@ -24,8 +28,15 @@ type BothModes = ThemeDocument & {
 }
 let opencodeTheme: BothModes | undefined
 let opencodeClassicTheme: BothModes | undefined
+let griphubTheme: BothModes | undefined
 
-/** The default "opencode" theme. */
+/** The default GripHub brand theme. */
+export function getGriphubTheme() {
+  griphubTheme ??= parseThemeDocument(griphub, DEFAULT_THEME) as BothModes
+  return griphubTheme
+}
+
+/** The original "opencode" theme, kept for compatibility. */
 export function getOpenCodeTheme() {
   opencodeTheme ??= parseThemeDocument(opencode, "opencode") as BothModes
   return opencodeTheme
@@ -41,6 +52,7 @@ function listThemes(): Record<string, ThemeDocumentSource> {
   // Priority: defaults < custom files < generated system.
   const themes: Record<string, ThemeDocumentSource> = {
     ...DEFAULT_THEMES,
+    [DEFAULT_THEME]: getGriphubTheme(),
     opencode: getOpenCodeTheme(),
     "opencode-classic": getOpenCodeClassicTheme(),
     ...customThemes,

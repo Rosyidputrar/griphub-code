@@ -1,8 +1,18 @@
 import { expect, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
-import type { TerminalColors } from "@opentui/core"
-import { allThemes, hasTheme, getOpenCodeClassicTheme, getOpenCodeTheme, parseTheme, resolveTheme } from "../src/theme"
+import { RGBA, type TerminalColors } from "@opentui/core"
+import { resolveThemeDocument } from "@opencode/theme/tui"
+import {
+  allThemes,
+  DEFAULT_THEME,
+  getGriphubTheme,
+  hasTheme,
+  getOpenCodeClassicTheme,
+  getOpenCodeTheme,
+  parseTheme,
+  resolveTheme,
+} from "../src/theme"
 import { discoverThemes } from "../src/theme/discovery"
 import { configDirectories } from "../src/util/config-directories"
 import { terminalMode } from "../src/theme/system"
@@ -20,6 +30,41 @@ test("rejects unrecognized theme structures", () => {
 test("registers opencode as a native V2 theme", () => {
   expect(allThemes().opencode).toBe(getOpenCodeTheme())
   expect(parseTheme(getOpenCodeClassicTheme()).base).toBeDefined()
+})
+
+test("defaults to the griphub brand theme", () => {
+  expect(DEFAULT_THEME).toBe("griphub")
+  expect(hasTheme(DEFAULT_THEME)).toBe(true)
+  expect(allThemes().griphub).toBe(getGriphubTheme())
+})
+
+test("keeps opencode selectable for compatibility", () => {
+  expect(hasTheme("opencode")).toBe(true)
+  expect(allThemes().opencode).toBe(getOpenCodeTheme())
+})
+
+test("maps brand hues onto the shared theme roles", () => {
+  const dark = resolveThemeDocument(getGriphubTheme(), "dark")
+  expect(dark.background.base.equals(RGBA.fromHex("#05070D"))).toBeTrue()
+  expect(dark.text.base.equals(RGBA.fromHex("#F3F6FC"))).toBeTrue()
+  expect(dark.text.action.primary.selected.equals(RGBA.fromHex("#31D3E6"))).toBeTrue()
+  expect(dark.categorical[1][400].equals(RGBA.fromHex("#7C5CF5"))).toBeTrue()
+  expect(dark.text.feedback.warning.base.equals(RGBA.fromHex("#FFC24B"))).toBeTrue()
+  expect(dark.text.feedback.success.base.equals(RGBA.fromHex("#3DDC97"))).toBeTrue()
+
+  const light = resolveThemeDocument(getGriphubTheme(), "light")
+  expect(light.background.base.equals(RGBA.fromHex("#F7F9FC"))).toBeTrue()
+  expect(light.text.base.equals(RGBA.fromHex("#0B1220"))).toBeTrue()
+  expect(light.text.action.primary.selected.equals(RGBA.fromHex("#0E9FB2"))).toBeTrue()
+  expect(light.categorical[1][400].equals(RGBA.fromHex("#5B3FD1"))).toBeTrue()
+})
+
+test.each(["dark", "light"] as const)("griphub %s status feedback stays readable", (mode) => {
+  const theme = resolveThemeDocument(getGriphubTheme(), mode)
+  for (const kind of ["error", "warning", "success", "info"] as const) {
+    expect(contrast(theme.text.feedback[kind].base, theme.background.base)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(theme.text.feedback[kind].base, theme.background.raised.base)).toBeGreaterThanOrEqual(4.5)
+  }
 })
 
 test("keeps the experimental opencode2 theme out of the global theme list", () => {
@@ -97,6 +142,17 @@ test("resolveTheme preserves full theme numeric color and marker semantics", () 
   expect(theme.selectedListItemText).toBe(theme.background)
   expect(theme._hasSelectedListItemText).toBe(false)
 })
+
+function relativeLuminance(color: RGBA) {
+  const channel = (value: number) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+  return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
+}
+
+function contrast(a: RGBA, b: RGBA) {
+  const first = relativeLuminance(a)
+  const second = relativeLuminance(b)
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
+}
 
 function terminalColors(defaultBackground: string | null, palette: Array<string | null> = []): TerminalColors {
   return {
