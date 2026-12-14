@@ -7,6 +7,10 @@ import { RUN_THEME_FALLBACK, RUN_THEME_MONO } from "../../src/mini/theme"
 import type { RunPrompt } from "../../src/mini/types"
 import { createTuiResolvedConfig } from "../fixture/tui-runtime"
 
+const GRIPHUB_USD_IDR = Number(process.env.GRIPHUB_USD_IDR) || 16_500
+const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
+const money = (usd: number, mono = false) => `${mono ? "~Rp" : "≈Rp"}${rupiah.format(usd * GRIPHUB_USD_IDR)}`
+
 const sizes = [
   [112, 30],
   [24, 8],
@@ -124,7 +128,7 @@ test.each([false, true])(
         const model = width === 112 ? "GPT-5.6 Sol (50% Off) [max]" : mono ? "GPT-5.6... [max]" : "GPT-5.6\u2026 [max]"
         expect(row).toBe(
           (width === 112
-            ? ["Build", model, "14.1K (1%)", "Anomaly / OpenCode", "$0.04", "ctrl+p menu"]
+            ? ["Build", model, "14.1K (1%)", "Anomaly / OpenCode", money(0.04, mono), "ctrl+p menu"]
             : width === 40
               ? ["Build", model, "1% ctx"]
               : ["Build", model]

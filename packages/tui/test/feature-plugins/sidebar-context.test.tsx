@@ -5,6 +5,9 @@ import { testRender } from "@opentui/solid"
 import type { Context } from "@opencode/plugin/tui/context"
 import { SidebarContext } from "../../src/feature-plugins/sidebar/context"
 
+const GRIPHUB_USD_IDR = Number(process.env.GRIPHUB_USD_IDR) || 16_500
+const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
+
 function context(options?: { cost?: number; tokens?: number }) {
   const color = RGBA.fromInts(200, 200, 200)
   return {
@@ -64,6 +67,20 @@ test("sidebar shows available context usage", async () => {
     await app.renderOnce()
     expect(app.captureCharFrame()).toContain("Context")
     expect(app.captureCharFrame()).toContain("1,234 tokens")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("sidebar shows session cost in rupiah", async () => {
+  const app = await testRender(() => <SidebarContext context={context({ cost: 1 })} sessionID="session" />, {
+    width: 42,
+    height: 8,
+  })
+
+  try {
+    await app.renderOnce()
+    expect(app.captureCharFrame()).toContain(`≈Rp${rupiah.format(GRIPHUB_USD_IDR)} spent`)
   } finally {
     app.renderer.destroy()
   }

@@ -59,6 +59,10 @@ import { diffImageFixture } from "../fixture/diff-image"
 
 const tuiConfig = createTuiResolvedConfig()
 const themeRenderer = await createTestRenderer({})
+const GRIPHUB_USD_IDR = Number(process.env.GRIPHUB_USD_IDR) || 16_500
+const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
+const money = (usd: number, mono = false) =>
+  `${mono ? "~Rp" : "≈Rp"}${rupiah.format(usd * GRIPHUB_USD_IDR)}`
 afterAll(async () => {
   themeRenderer.renderer.destroy()
   await themeRenderer.renderer.closed
@@ -2098,14 +2102,14 @@ test("direct footer keeps work, model detail, context, and cost in priority orde
       model: "a-model-name-long-enough-to-force-responsive-truncation",
       usage: { tokens: 159600, percent: 16, cost: 4.23 },
     },
-    width: 80,
+    width: 84,
   })
 
   try {
     await app.renderOnce()
     const statusline = footerStatusline(app.renderer.root)
     expect(app.captureCharFrame().split("\n")[statusline.y].trimEnd()).toBe(
-      "\u25aa esc stop · ↓ 1 sub · Plan · a-model-name-long-enough… · 159.6K (16%) · $4.23",
+      `\u25aa esc stop · ↓ 1 sub · Plan · a-model-name-long-enough… · 159.6K (16%) · ${money(4.23)}`,
     )
   } finally {
     app.cleanup()
@@ -2314,7 +2318,7 @@ test("direct footer shows full usage metadata when room is available", async () 
     await app.renderOnce()
     const frame = app.captureCharFrame()
 
-    expect(frame).toContain("159.6K (16%) · $4.23")
+    expect(frame).toContain(`159.6K (16%) · ${money(4.23)}`)
   } finally {
     app.cleanup()
   }
@@ -2332,7 +2336,7 @@ test("direct footer keeps model, variant, and usage before the menu and rich sto
     await app.renderOnce()
     const statusline = footerStatusline(app.renderer.root)
     expect(app.captureCharFrame().split("\n")[statusline.y].trimEnd()).toBe(
-      "* esc stop - Build - GPT-5.6 SoL [high] - 8.4K (1%) - $0.01",
+      `* esc stop - Build - GPT-5.6 SoL [high] - 8.4K (1%) - ${money(0.01, true)}`,
     )
   } finally {
     app.cleanup()
@@ -2383,7 +2387,7 @@ test("direct footer hides routine activity and shows explicit notices", async ()
     await app.renderOnce()
     await app.mockInput.typeText("status")
     app.mockInput.pressEnter()
-    expect(status).toBe("running - agent Plan - gpt-5 - 159.6K (16%) - $4.23")
+    expect(status).toBe(`running - agent Plan - gpt-5 - 159.6K (16%) - ${money(4.23, true)}`)
 
     app.setState((state) => ({ ...state, notice: "variant high" }))
     await app.renderOnce()

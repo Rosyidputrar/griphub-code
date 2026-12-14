@@ -64,7 +64,8 @@ import type {
 } from "./types"
 import type { RunTheme } from "./theme"
 
-const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
+const GRIPHUB_USD_IDR = Number(process.env.GRIPHUB_USD_IDR) || 16_500
+const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
 
 const EMPTY_BORDER = {
   topLeft: "",
@@ -212,7 +213,12 @@ export function RunFooterView(props: RunFooterViewProps) {
     const current = usage()
     return current && current.tokens > 0 ? formatContextUsage(current.tokens, current.percent) : ""
   })
-  const cost = createMemo(() => (usage()?.cost ? money.format(usage()!.cost!) : ""))
+  const cost = createMemo(() => {
+    const value = usage()?.cost
+    if (!value) return ""
+    const prefix = props.mono ? "~Rp" : "≈Rp"
+    return `${prefix}${rupiah.format(value * GRIPHUB_USD_IDR)}`
+  })
   const takeover = createMemo(() => exiting() || (busy() && armed()) || !!props.state().notice.trim())
   const footerDetails = createMemo(() => props.miniSettings().footer === "show" && !takeover())
   const interruptLabel = createMemo(() => {
