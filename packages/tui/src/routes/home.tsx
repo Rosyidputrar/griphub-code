@@ -107,7 +107,7 @@ export function Home() {
           <Prompt ref={bind} placeholders={placeholder} disabled={forms().length > 0} />
         </box>
         <box paddingTop={1} flexShrink={0}>
-          <text fg={theme.text.muted}>{copy.empty.sessions}</text>
+          <text fg={theme.text.muted}>{copy.empty.home}</text>
         </box>
         <box flexGrow={1} minHeight={0} />
       </box>

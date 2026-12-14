@@ -10,20 +10,21 @@ function strings(value: unknown): string[] {
 
 test("provides the Indonesian prompt and onboarding copy", () => {
   expect(copy.prompt.main).toBe("Tanya apa saja… / untuk command, @ untuk konteks")
+  expect(copy.prompt.shellLabel).toBe("Jalankan command…")
   expect(copy.prompt.home).toEqual([
     "Apa yang mau dikerjakan?",
     "Refactor fungsi kecil",
     "Cari bug di test",
     "Jelaskan modul ini",
   ])
-  expect(copy.empty.sessions).toBe("Belum ada sesi. Mulai dengan satu tugas kecil.")
+  expect(copy.empty.home).toBe("Mulai dengan satu tugas kecil.")
   expect(copy.onboarding.title).toBe("Mulai dengan GripHub")
   expect(copy.onboarding.steps).toEqual([
     "Tempel API key GripHub",
     "Pilih model (Seimbang disarankan)",
     "Tulis tugas pertama",
   ])
-  expect(copy.onboarding.help).toBe("Saldo dan biaya tampil di status.")
+  expect(copy.onboarding.help).toBe("Biaya pemakaian tampil setelah tugas selesai.")
 })
 
 test("exports a complete glossary for GripHub terms", () => {

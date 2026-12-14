@@ -5,14 +5,15 @@ export const copy = {
     mainMono: "Tanya apa saja... / untuk command, @ untuk konteks",
     home: ["Apa yang mau dikerjakan?", "Refactor fungsi kecil", "Cari bug di test", "Jelaskan modul ini"],
     shell: ["ls -la", "git status", "pwd"],
+    shellLabel: "Jalankan command…",
   },
   empty: {
-    sessions: "Belum ada sesi. Mulai dengan satu tugas kecil.",
+    home: "Mulai dengan satu tugas kecil.",
   },
   onboarding: {
     title: "Mulai dengan GripHub",
     steps: ["Tempel API key GripHub", "Pilih model (Seimbang disarankan)", "Tulis tugas pertama"],
-    help: "Saldo dan biaya tampil di status.",
+    help: "Biaya pemakaian tampil setelah tugas selesai.",
   },
 }
 

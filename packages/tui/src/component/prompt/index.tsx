@@ -1799,7 +1799,7 @@ export function Prompt(props: PromptProps) {
     const value = (() => {
       if (store.mode === "shell") {
         if (!shell().length) return undefined
-        return `Run a command… "${shell()[store.placeholder % shell().length]}"`
+        return `${copy.prompt.shellLabel} "${shell()[store.placeholder % shell().length]}"`
       }
       if (!list().length) return undefined
       return `${copy.prompt.ask} "${list()[store.placeholder % list().length]}"`

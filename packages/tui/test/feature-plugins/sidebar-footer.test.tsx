@@ -94,7 +94,7 @@ test("sidebar shows onboarding without a connected integration", async () => {
     expect(frame).toContain("Tempel API key")
     expect(frame).toContain("Tulis tugas pertama")
     expect(frame).toContain("/connect")
-    expect(frame).toContain("Saldo dan biaya tampil di")
+    expect(frame).toContain("Biaya pemakaian tampil setelah")
   } finally {
     app.renderer.destroy()
   }
