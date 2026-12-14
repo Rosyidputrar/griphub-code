@@ -5,6 +5,7 @@ import { FilePath } from "../../ui/file-path"
 import { useWorkingDirectoryActions } from "../../ui/working-directory-actions"
 import { usePromptMove } from "../../component/prompt/move"
 import { hasConnectedProvider } from "../../util/connected-provider"
+import { copy } from "../../copy"
 
 export function SidebarOnboarding(props: { context: Plugin.Context; sessionID: string }) {
   const dimensions = useTerminalDimensions()
@@ -40,7 +41,7 @@ export function SidebarOnboarding(props: { context: Plugin.Context; sessionID: s
         <box flexGrow={1} gap={1}>
           <box flexDirection="row" justifyContent="space-between">
             <text fg={props.context.theme.text.base}>
-              <b>Getting started</b>
+              <b>{copy.onboarding.title}</b>
             </text>
             <text
               id="sidebar.footer.getting-started.dismiss"
@@ -54,10 +55,6 @@ export function SidebarOnboarding(props: { context: Plugin.Context; sessionID: s
               ✕
             </text>
           </box>
-          <text fg={props.context.theme.text.muted}>OpenCode includes free models so you can start immediately.</text>
-          <text fg={props.context.theme.text.muted}>
-            Connect from 75+ providers to use other models, including Claude, GPT, Gemini etc
-          </text>
           <box
             id="sidebar.footer.getting-started.connect"
             flexDirection="row"
@@ -65,9 +62,12 @@ export function SidebarOnboarding(props: { context: Plugin.Context; sessionID: s
             justifyContent="space-between"
             onMouseUp={() => props.context.keymap.dispatch("provider.connect")}
           >
-            <text fg={props.context.theme.text.base}>Connect provider</text>
+            <text fg={props.context.theme.text.base}>1. {copy.onboarding.steps[0]}</text>
             <text fg={props.context.theme.text.muted}>/connect</text>
           </box>
+          <text fg={props.context.theme.text.muted}>2. {copy.onboarding.steps[1]}</text>
+          <text fg={props.context.theme.text.muted}>3. {copy.onboarding.steps[2]}</text>
+          <text fg={props.context.theme.text.muted}>{copy.onboarding.help}</text>
         </box>
       </box>
     </Show>

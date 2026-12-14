@@ -14,6 +14,7 @@ import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
 import type { FormInfo } from "@opencode/client/promise"
 import { Keymap } from "../../src/context/keymap"
+import { copy } from "../../src/copy"
 import type { ClipboardContent, ClipboardService } from "../../src/context/clipboard"
 import {
   RUN_COMMAND_PANEL_ROWS,
@@ -581,7 +582,7 @@ test("direct footer describes commands and context and shows the model provider"
   })
   try {
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("┃ Ask anything, / for commands, @ for context…")
+    expect(app.captureCharFrame()).toContain(`┃ ${copy.prompt.main}`)
     expect(app.captureCharFrame()).toContain("Build · GPT-5 · opencode · ctrl+p menu")
   } finally {
     app.cleanup()

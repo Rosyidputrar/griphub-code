@@ -23,6 +23,7 @@ import { deduplicatePromptImages, promptAttachmentLabel } from "../prompt/attach
 import { resolvePastedAttachments } from "../component/prompt/local-attachment"
 import { createTuiClipboard, type OwnedClipboardService } from "../clipboard"
 import type { ClipboardService } from "../context/clipboard"
+import { copy } from "../copy"
 import fuzzysort from "fuzzysort"
 import path from "path"
 import { pathToFileURL } from "node:url"
@@ -353,7 +354,7 @@ export function createPromptState(input: PromptInput): PromptState {
     }
 
     return new StyledText([
-      fg(input.theme().muted)(`Ask anything, / for commands, @ for context${input.mono() ? "..." : "…"}`),
+      fg(input.theme().muted)(input.mono() ? copy.prompt.mainMono : copy.prompt.main),
     ])
   })
 

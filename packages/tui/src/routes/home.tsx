@@ -15,10 +15,11 @@ import { useTheme } from "../context/theme"
 import { useUpdateNotification } from "../context/update-notification"
 import { useExit } from "../context/exit"
 import { FadeInText } from "../component/fade-in-text"
+import { copy } from "../copy"
 
 const placeholder = {
-  normal: ["Fix a TODO in the codebase", "What is the tech stack of this project?", "Fix broken tests"],
-  shell: ["ls -la", "git status", "pwd"],
+  normal: copy.prompt.home,
+  shell: copy.prompt.shell,
 }
 
 export function Home() {
@@ -32,6 +33,7 @@ export function Home() {
   const data = useData()
   const location = useLocation()
   const dimensions = useTerminalDimensions()
+  const theme = useTheme()
   const [logoWidth, setLogoWidth] = createSignal(0)
   // Global MCP elicitations can arrive without a session route, so keep them reachable from Home.
   const currentLocation = () => route.location ?? data.location.default()
@@ -103,6 +105,9 @@ export function Home() {
         <UpdateNotification width={logoWidth()} />
         <box width="100%" maxWidth={75} zIndex={1000} paddingTop={1} flexShrink={0} position="relative">
           <Prompt ref={bind} placeholders={placeholder} disabled={forms().length > 0} />
+        </box>
+        <box paddingTop={1} flexShrink={0}>
+          <text fg={theme.text.muted}>{copy.empty.sessions}</text>
         </box>
         <box flexGrow={1} minHeight={0} />
       </box>
