@@ -70,6 +70,7 @@ import { statusLabel } from "../../component/dialog-workspace-file-changes"
 import { DialogMessage } from "./dialog-message"
 import { DialogFork } from "./dialog-fork"
 import { DialogTimeline } from "./dialog-timeline"
+import { SessionHeader } from "./session-header"
 import { DialogGoUpsell } from "../../component/dialog-go-upsell"
 import { UsageLimitNotice, useLimitNotice, useUsageAlerts } from "../../component/usage"
 import { useStorage } from "../../context/storage"
@@ -118,6 +119,7 @@ import {
   type SessionRow,
 } from "./rows"
 import { switchLabel } from "../../util/model"
+import { contextUsage } from "../../util/session"
 import { findMessageBoundary, messageNavigationSlack } from "./message-navigation"
 import { stringWidth } from "../../util/string-width"
 import { useArgs } from "../../context/args"
@@ -302,6 +304,19 @@ export function Session(props: {
   }))
   const contentWidth = createMemo(() => (props.width ?? dimensions().width - props.verticalTabsWidth) - 4)
   const models = createMemo(() => data.location.model.list(location()) ?? [])
+  const header = createMemo(() => {
+    const selection = local.model.selection()
+    const selected = session()?.model
+    const providerID = selected?.providerID ?? selection?.providerID
+    const modelID = selected?.id ?? selection?.modelID
+    const model = models().find((item) => item.providerID === providerID && item.id === modelID)
+    return {
+      model: modelID,
+      effort: selected?.variant ?? selection?.variant,
+      used: contextUsage(messages(), models(), session()?.revert?.messageID)?.tokens,
+      limit: model?.limit.context,
+    }
+  })
 
   const scrollAcceleration = createMemo(() => getScrollAcceleration(config))
   const toast = useToast()
@@ -1751,6 +1766,7 @@ export function Session(props: {
         >
           <Show when={session()}>
             <box flexGrow={1} minHeight={0} position="relative">
+              <SessionHeader {...header()} />
               <scrollbox
                 ref={(r) => {
                   scroll = r
