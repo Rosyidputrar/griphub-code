@@ -548,7 +548,7 @@ function snapWrite(p: ToolProps): ToolSnapshot | undefined {
 
   return {
     kind: "code",
-    title: `# Wrote ${displayPath(p, file)}`,
+    title: `# Menulis ${displayPath(p, file)}`,
     content,
     file,
   }

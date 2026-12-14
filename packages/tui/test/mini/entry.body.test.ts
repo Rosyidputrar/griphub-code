@@ -148,7 +148,7 @@ describe("run entry body", () => {
       }),
       snapshot: {
         kind: "code",
-        title: "# Wrote src/a.ts",
+        title: "# Menulis src/a.ts",
         content: "const x = 1\n",
         file: "src/a.ts",
       },

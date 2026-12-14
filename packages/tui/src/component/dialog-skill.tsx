@@ -78,7 +78,7 @@ export function DialogSkill(props: DialogSkillProps) {
           </Match>
           <Match when={skills.loading}>
             <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-              <text fg={theme.text.muted}>Loading skills…</text>
+              <text fg={theme.text.muted}>Memuat skill…</text>
             </box>
           </Match>
         </Switch>
