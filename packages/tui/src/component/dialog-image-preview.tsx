@@ -30,8 +30,8 @@ export function DialogImagePreview(props: { images: readonly ImagePreviewItem[];
   Keymap.createLayer(() => ({
     mode: "modal",
     commands: [
-      { bind: "left", title: "Previous image", group: "Dialog", run: () => move(-1) },
-      { bind: "right", title: "Next image", group: "Dialog", run: () => move(1) },
+      { bind: "left", title: "Gambar sebelumnya", group: "Dialog", run: () => move(-1) },
+      { bind: "right", title: "Gambar berikutnya", group: "Dialog", run: () => move(1) },
     ],
   }))
 
@@ -44,8 +44,8 @@ export function DialogImagePreview(props: { images: readonly ImagePreviewItem[];
           primary:
             props.images.length > 1
               ? [
-                  { title: "previous", key: "←", onTrigger: () => move(-1) },
-                  { title: "next", key: "→", onTrigger: () => move(1) },
+                  { title: "sebelumnya", key: "←", onTrigger: () => move(-1) },
+                  { title: "berikutnya", key: "→", onTrigger: () => move(1) },
                 ]
               : [],
         },
@@ -60,13 +60,13 @@ export function DialogImagePreview(props: { images: readonly ImagePreviewItem[];
       legacyFooter={
         <box flexDirection="row" justifyContent="space-between">
           <text fg={theme.text.muted} onMouseUp={() => move(-1)}>
-            {props.images.length > 1 ? "← previous" : ""}
+            {props.images.length > 1 ? "← sebelumnya" : ""}
           </text>
           <text fg={media.failed() ? theme.text.feedback.error.base : theme.text.muted} wrapMode="none" truncate>
             {media.failed() ? "Tanpa pratinjau" : (current().mention?.text ?? `Gambar ${index() + 1}`)}
           </text>
           <text fg={theme.text.muted} onMouseUp={() => move(1)}>
-            {props.images.length > 1 ? "next →" : ""}
+            {props.images.length > 1 ? "berikutnya →" : ""}
           </text>
         </box>
       }

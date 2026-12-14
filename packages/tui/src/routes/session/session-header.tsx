@@ -12,6 +12,26 @@ export function formatTokens(value: number) {
 }
 
 /**
+ * Usage may only be shown against a context limit from the same model. After `/model` the latest
+ * assistant step still belongs to the previous model, so its tokens must not be paired with the new
+ * model's limit.
+ */
+export function headerUsage(input: {
+  used?: number
+  limit?: number
+  usedModel?: { providerID: string; id: string }
+  selectedModel?: { providerID: string; id: string }
+}) {
+  if (input.used === undefined) return { used: undefined, limit: undefined }
+  const same =
+    input.usedModel !== undefined &&
+    input.selectedModel !== undefined &&
+    input.usedModel.providerID === input.selectedModel.providerID &&
+    input.usedModel.id === input.selectedModel.id
+  return { used: input.used, limit: same ? input.limit : undefined }
+}
+
+/**
  * The one-line session header: model, effort and context usage. Unknown parts are omitted rather
  * than guessed, so a session without a model or usage renders nothing.
  */

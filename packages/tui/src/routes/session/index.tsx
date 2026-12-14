@@ -71,7 +71,7 @@ import { statusLabel } from "../../component/dialog-workspace-file-changes"
 import { DialogMessage } from "./dialog-message"
 import { DialogFork } from "./dialog-fork"
 import { DialogTimeline } from "./dialog-timeline"
-import { SessionHeader } from "./session-header"
+import { SessionHeader, headerUsage } from "./session-header"
 import { DialogGoUpsell } from "../../component/dialog-go-upsell"
 import { UsageLimitNotice, useLimitNotice, useUsageAlerts } from "../../component/usage"
 import { useStorage } from "../../context/storage"
@@ -120,7 +120,7 @@ import {
   type SessionRow,
 } from "./rows"
 import { switchLabel } from "../../util/model"
-import { contextUsage } from "../../util/session"
+import { lastAssistantWithUsage } from "@opencode/client/solid"
 import { findMessageBoundary, messageNavigationSlack } from "./message-navigation"
 import { stringWidth } from "../../util/string-width"
 import { useArgs } from "../../context/args"
@@ -311,11 +311,21 @@ export function Session(props: {
     const providerID = selected?.providerID ?? selection?.providerID
     const modelID = selected?.id ?? selection?.modelID
     const model = models().find((item) => item.providerID === providerID && item.id === modelID)
+    const last = lastAssistantWithUsage(messages(), session()?.revert?.messageID)
+    const tokens = last
+      ? last.tokens.input + last.tokens.output + last.tokens.reasoning + last.tokens.cache.read + last.tokens.cache.write
+      : undefined
+    const usage = headerUsage({
+      used: tokens !== undefined && tokens > 0 ? tokens : undefined,
+      limit: model?.limit.context,
+      usedModel: last?.model,
+      selectedModel: model ? { providerID: model.providerID, id: model.id } : undefined,
+    })
     return {
       model: modelID,
       effort: selected?.variant ?? selection?.variant,
-      used: contextUsage(messages(), models(), session()?.revert?.messageID)?.tokens,
-      limit: model?.limit.context,
+      used: usage.used,
+      limit: usage.limit,
     }
   })
 
@@ -2399,7 +2409,8 @@ function SessionNoticeMessageV2(props: { message: SessionMessageInfo }) {
     if (state() === "error") return "failed"
     return state() ?? "finished"
   }
-  const heading = () => `${state() === "completed" ? "↳" : "✗"} ${actor()} ${status()}`
+  const heading = () =>
+    `${state() === "completed" ? "↳" : state() === "cancelled" ? "⊘" : "✗"} ${actor()} ${status()}`
   const suffix = () => Locale.truncateWidth(` · ${description()}`, Math.max(0, ctx.width - 3 - stringWidth(heading())))
   const color = () => {
     if (state() === "error") return theme.text.feedback.error.base

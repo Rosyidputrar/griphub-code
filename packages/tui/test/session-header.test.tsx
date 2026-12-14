@@ -3,7 +3,7 @@ import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
 import { ConfigProvider } from "../src/config"
 import { ThemeProvider } from "../src/context/theme"
-import { SessionHeader, formatTokens } from "../src/routes/session/session-header"
+import { SessionHeader, formatTokens, headerUsage } from "../src/routes/session/session-header"
 import { emptyThemeSource } from "./fixture/fixture"
 import { TestTuiContexts } from "./fixture/tui-environment"
 import { createTuiResolvedConfig } from "./fixture/tui-runtime"
@@ -54,4 +54,21 @@ test("tokens are shortened, with a comma decimal for millions", () => {
   expect(formatTokens(1_234_567)).toBe("1,2M")
   expect(formatTokens(Number.NaN)).toBeUndefined()
   expect(formatTokens(-1)).toBeUndefined()
+})
+
+test("usage shows a limit only from the model that produced it", () => {
+  const glm = { providerID: "griphub", id: "glm-5.4" }
+  const other = { providerID: "griphub", id: "gpt-5" }
+  expect(headerUsage({ used: 42_000, limit: 200_000, usedModel: glm, selectedModel: glm })).toEqual({
+    used: 42_000,
+    limit: 200_000,
+  })
+  expect(headerUsage({ used: 42_000, limit: 200_000, usedModel: glm, selectedModel: other })).toEqual({
+    used: 42_000,
+    limit: undefined,
+  })
+  expect(headerUsage({ used: 42_000, usedModel: glm, selectedModel: glm })).toEqual({
+    used: 42_000,
+    limit: undefined,
+  })
 })
