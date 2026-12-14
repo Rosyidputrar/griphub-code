@@ -169,11 +169,11 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
       }
       await requested.promise
       if (mode === "disclosure" || mode === "merged-boundary") {
-        for (let tick = 0; tick < 300 && !app.captureCharFrame().includes("Thought:"); tick++) {
+        for (let tick = 0; tick < 300 && !app.captureCharFrame().includes("Selesai berpikir:"); tick++) {
           await app.mockMouse.scroll(scroll.viewport.x + 2, scroll.viewport.y + 2, "up")
           await app.renderOnce()
         }
-        await waitForHighlightedFrame(app, (frame) => frame.includes("Thought:"))
+        await waitForHighlightedFrame(app, (frame) => frame.includes("Selesai berpikir:"))
       }
       await app.waitForVisualIdle({ quietFrames: 3 })
       const before = anchor()
@@ -184,7 +184,7 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
         app
           .captureCharFrame()
           .split("\n")
-          .findIndex((line) => line.includes("Thought") && !line.includes("Thought body"))
+          .findIndex((line) => line.includes("Selesai berpikir") && !line.includes("Thought body"))
       const thought = thoughtLine()
 
       if (mode === "close") {
@@ -278,7 +278,7 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
       if (mode === "disclosure") {
         expect(thoughtLine()).toBe(thought)
         expect(app.captureCharFrame()).toContain("Thought body 40")
-        expect(recorder.recordedFrames.every((sample) => sample.frame.split("\n")[thought]?.includes("Thought"))).toBe(
+        expect(recorder.recordedFrames.every((sample) => sample.frame.split("\n")[thought]?.includes("Selesai berpikir"))).toBe(
           true,
         )
       }

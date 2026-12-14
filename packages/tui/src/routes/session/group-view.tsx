@@ -118,7 +118,7 @@ function GroupContent(props: GroupProps) {
       ([name, count]) =>
         `${count} ${count === 1 ? name : name === "search" || name === "fetch" ? `${name}es` : `${name}s`}`,
     )
-    return `${completed() ? "Explored" : "Exploring"}: ${names.join(", ")}`
+    return `${completed() ? "Selesai menjelajah" : "Menjelajah"}: ${names.join(", ")}`
   })
   const toggle = () => disclosure.toggle()
   const children = (mode: "normal" | "thought" | "tool") => (
@@ -170,13 +170,13 @@ function GroupContent(props: GroupProps) {
                       )
               }
               complete={props.completed}
-              pending={latest() ? `Thinking: ${latest()}` : "Thinking"}
+              pending={latest() ? `Berpikir: ${latest()}` : "Berpikir"}
               spinner={!props.completed}
               onMouseOver={() => setHover(true)}
               onMouseOut={() => setHover(false)}
               onMouseUp={toggle}
             >
-              {props.completed ? "Thought" : latest() ? `Thinking: ${latest()}` : "Thinking"}
+              {props.completed ? "Selesai berpikir" : latest() ? `Berpikir: ${latest()}` : "Berpikir"}
               <Show when={props.completed && !expanded() && latest()}>: {latest()}</Show>
               <Show when={props.completed && thoughts().length > 1}> · {thoughts().length} steps</Show>
               <Show when={props.completed && duration()}> · {Locale.duration(duration())}</Show>
@@ -260,7 +260,7 @@ function InstructionsGroup(props: GroupProps) {
         onMouseOut={() => setHover(false)}
         onMouseUp={() => disclosure.toggle()}
       >
-        Instructions: {files()} {files() === 1 ? "file" : "files"}
+        Instruksi: {files()} file
       </InlineToolRow>
       <Show when={disclosure.expanded()}>
         <Children {...props} nodes={props.node.children} mode="normal" />

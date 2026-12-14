@@ -89,7 +89,7 @@ test("retains nested expansion state and registers exact headers and parts", asy
   const a: AnchorTarget = { type: "part", ref: { messageID: "a", partID: "read-a" } }
   const b: AnchorTarget = { type: "part", ref: { messageID: "b", partID: "read-b" } }
   try {
-    await app.waitForFrame((frame) => frame.includes("Explored"))
+    await app.waitForFrame((frame) => frame.includes("Selesai menjelajah"))
     expect(app.captureCharFrame()).not.toContain("Target B")
     expect(anchors.get(b)).toBeUndefined()
     expect(anchors.get(nested)).toBeUndefined()
@@ -143,7 +143,7 @@ test("retains nested expansion state and registers exact headers and parts", asy
       }),
     )
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("Thought")
+    expect(app.captureCharFrame()).toContain("Selesai berpikir")
     expect(app.captureCharFrame()).not.toContain("Reset thought body")
     const thinkingID = groupID(row, 0)
     if (!thinkingID) throw new Error("Missing thinking group ID")
@@ -189,7 +189,7 @@ test("expanded instructions stay adjacent to their summary and each other", asyn
   })
   try {
     app.renderer.start()
-    await app.waitForFrame((frame) => frame.includes("Instructions: 2 files"))
+    await app.waitForFrame((frame) => frame.includes("Instruksi: 2 file"))
     expect(app.captureCharFrame()).not.toContain("Loaded AGENTS.md")
     await app.mockMouse.click(4, anchors.get({ type: "group", groupID: groupID(row, 0)! })?.node.y ?? -1)
     await app.renderOnce()
@@ -199,7 +199,7 @@ test("expanded instructions stay adjacent to their summary and each other", asyn
         .split("\n")
         .map((line) => line.trim())
         .join("\n"),
-    ).toContain("◈ Instructions: 2 files\nLoaded AGENTS.md\nLoaded packages/tui/AGENTS.md")
+    ).toContain("◈ Instruksi: 2 file\nLoaded AGENTS.md\nLoaded packages/tui/AGENTS.md")
   } finally {
     app.renderer.destroy()
   }
@@ -244,7 +244,7 @@ test("a low activity group with nothing finished stays collapsed behind a status
   })
   try {
     app.renderer.start()
-    await app.waitForFrame((frame) => frame.includes("Running command…"))
+    await app.waitForFrame((frame) => frame.includes("Menjalankan command…"))
     expect(app.captureCharFrame()).not.toContain("Shell one")
     expect(app.captureCharFrame()).not.toContain("Shell two")
   } finally {

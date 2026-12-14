@@ -17,7 +17,7 @@ type Item = {
 
 /**
  * Summary for an activity group's subtree; permission-blocked tools are left out.
- * Until something finishes, the label is the first running item's status, e.g. "Running command…".
+ * Until something finishes, the label is the first running item's status, e.g. "Menjalankan command…".
  */
 export function summarizeActivity(
   node: Extract<SessionNode, { type: "group" }>,
@@ -45,10 +45,10 @@ export function summarizeActivity(
 
 /** Status for a running item, independent of its details, so it doesn't flicker as they arrive. */
 export function busyLabel(part: Item["part"]) {
-  if (part.type === "reasoning") return "Thinking…"
+  if (part.type === "reasoning") return "Berpikir…"
   const name = canonicalToolName(part.name)
   const noun = name === "shell" ? "command" : name === "execute" ? "code" : name
-  return `${part.state.status === "streaming" ? "Preparing" : "Running"} ${noun}…`
+  return `${part.state.status === "streaming" ? "Menyiapkan" : "Menjalankan"} ${noun}…`
 }
 
 /**

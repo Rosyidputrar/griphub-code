@@ -267,7 +267,7 @@ test("until something finishes, the label is the first running item's status", (
   const activity = reduceSessionRows([open], new Set(), false, "low")[0]
   if (activity.type !== "group") throw new Error("Expected activity")
   expect(summarizeActivity(activity, () => open, [], false)).toEqual({
-    label: "Running edit…",
+    label: "Menjalankan edit…",
     active: true,
   })
 })
@@ -277,11 +277,11 @@ test("busy labels depend only on the tool and whether it is still being prepared
     ...tool("s", "bash", "running"),
     state: { status: "streaming", input: "" },
   }
-  expect(busyLabel(streaming)).toBe("Preparing command…")
-  expect(busyLabel(tool("s", "shell", "running"))).toBe("Running command…")
-  expect(busyLabel(tool("r", "read", "running"))).toBe("Running read…")
-  expect(busyLabel(tool("x", "execute", "running"))).toBe("Running code…")
-  expect(busyLabel({ type: "reasoning", text: "", time: { created: 1 } })).toBe("Thinking…")
+  expect(busyLabel(streaming)).toBe("Menyiapkan command…")
+  expect(busyLabel(tool("s", "shell", "running"))).toBe("Menjalankan command…")
+  expect(busyLabel(tool("r", "read", "running"))).toBe("Menjalankan read…")
+  expect(busyLabel(tool("x", "execute", "running"))).toBe("Menjalankan code…")
+  expect(busyLabel({ type: "reasoning", text: "", time: { created: 1 } })).toBe("Berpikir…")
 })
 
 test("a finished execute with no nested calls counts as one tool", () => {
