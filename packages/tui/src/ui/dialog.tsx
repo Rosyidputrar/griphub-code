@@ -20,6 +20,7 @@ import { createStore } from "solid-js/store"
 import { useToast } from "./toast"
 import { useClipboard } from "../context/clipboard"
 import { useConfig, useNewDesigns } from "../config"
+import { measure } from "../design/tokens"
 import { copy, copyOnSelectRelease } from "../util/selection"
 
 export type DialogSize = "medium" | "large" | "xlarge"
@@ -32,6 +33,16 @@ export function dialogWidth(size: DialogSize) {
   if (size === "xlarge") return 116
   if (size === "large") return 88
   return 60
+}
+
+/** Responsive dialog width that leaves a 2-cell gutter for the backdrop on every terminal. */
+export function dialogWidthFor(size: DialogSize, terminalWidth: number) {
+  const available = Math.max(0, terminalWidth - 2)
+  // Below the narrow measure a compact sheet fits better than a scaled-down wide dialog.
+  if (terminalWidth <= measure.narrow) return Math.min(available, Math.max(36, terminalWidth - 4))
+  const max = size === "xlarge" ? 116 : size === "large" ? 88 : measure.standard
+  const min = size === "xlarge" ? 56 : size === "large" ? 48 : 40
+  return Math.min(available, Math.max(min, Math.min(max, terminalWidth - 4)))
 }
 
 export function Dialog(
@@ -109,7 +120,7 @@ export function Dialog(
             dismiss = false
             e.stopPropagation()
           }}
-          width={dialogWidth(props.size ?? "medium")}
+          width={dialogWidthFor(props.size ?? "medium", dimensions().width)}
           maxWidth={dimensions().width - 2}
           backgroundColor={theme.background.base}
           paddingTop={dialog.tight ? 0 : 1}

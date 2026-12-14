@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogLayout,
   DialogProvider,
+  dialogWidthFor,
   useDialog,
   type DialogContext,
 } from "../../src/ui/dialog"
@@ -17,6 +18,20 @@ import { ToastProvider } from "../../src/ui/toast"
 import { emptyThemeSource, tmpdir } from "../fixture/fixture"
 import { TestTuiContexts } from "../fixture/tui-environment"
 import { createTuiResolvedConfig } from "../fixture/tui-runtime"
+
+test.each([
+  ["medium", 40, 36],
+  ["medium", 60, 56],
+  ["medium", 80, 72],
+  ["medium", 120, 72],
+  ["large", 60, 56],
+  ["large", 80, 76],
+  ["large", 120, 88],
+  ["xlarge", 80, 76],
+  ["xlarge", 120, 116],
+] as const)("dialogWidthFor(%s, %i) is %i", (size, terminalWidth, width) => {
+  expect(dialogWidthFor(size, terminalWidth)).toBe(width)
+})
 
 test.each([
   [undefined, 1],
