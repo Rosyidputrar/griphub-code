@@ -1,17 +1,17 @@
 import { RGBA } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
-import { useTheme } from "../context/theme"
+import { useTheme, useThemes } from "../context/theme"
 import {
   RASTER_GLYPHS,
   RASTER_MARK,
-  RASTER_PALETTE,
   RASTER_SWEEP_DURATION_MS,
   RASTER_SWEEP_INTERVAL_MS,
   RASTER_TEXT,
   RASTER_WORDMARK,
   rasterLayout,
   rasterMonochrome,
+  rasterPalette,
   rasterSweepProgress,
   type RasterImage,
 } from "../logo-raster"
@@ -19,12 +19,13 @@ import { useTerminalDimensions } from "../util/terminal-dimensions"
 
 export function RasterLogo(props: { animate?: boolean }) {
   const theme = useTheme()
+  const themes = useThemes()
   const renderer = useRenderer()
   const dimensions = useTerminalDimensions()
   const monochrome = rasterMonochrome()
   const layout = createMemo(() => rasterLayout(dimensions().width, dimensions().height))
   const image = createMemo(() => (layout() === "wordmark" ? RASTER_WORDMARK : RASTER_MARK))
-  const colors = createMemo(() => RASTER_PALETTE.map((color) => (color ? RGBA.fromHex(color) : undefined)))
+  const colors = createMemo(() => rasterPalette(themes.mode()).map((color) => (color ? RGBA.fromHex(color) : undefined)))
 
   // The sweep is one overlay column, so the raster rows never re-render while it moves. A timeout
   // chain stops itself at the end; an interval would keep firing after cleanup on injected clocks.

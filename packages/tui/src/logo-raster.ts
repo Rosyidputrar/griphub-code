@@ -274,6 +274,99 @@ export const RASTER_PALETTE: readonly (string | null)[] = [
   "#41488f",
 ]
 
+const LIGHT_RASTER_BACKGROUND = "#EDF2F9"
+const LIGHT_RASTER_CONTRAST = 4.6
+const RASTER_NEUTRAL_CHROMA = 12
+
+/**
+ * The palette was captured from a dark terminal, so its white plate and bevel highlights vanish on
+ * the light theme. Light mode inverts neutral pixels and darkens saturated accents (cyan included)
+ * until they clear WCAG AA on the light surfaces. Dark mode keeps the asset colors untouched.
+ */
+export function rasterPalette(mode: "dark" | "light"): readonly (string | null)[] {
+  if (mode === "dark") return RASTER_PALETTE
+  return RASTER_PALETTE.map(lightRasterColor)
+}
+
+function lightRasterColor(color: string | null): string | null {
+  if (!color) return null
+  const rgb = hexRgb(color)
+  const neutral = Math.max(...rgb) - Math.min(...rgb) <= RASTER_NEUTRAL_CHROMA
+  if (neutral) return rgbHex(rgb.map((channel) => 255 - channel))
+  const background = hexRgb(LIGHT_RASTER_BACKGROUND)
+  if (rasterContrast(rgb, background) >= LIGHT_RASTER_CONTRAST) return color
+  const { h, s, l } = rgbHsl(rgb)
+  let low = 0
+  let high = l
+  let best = hslRgb(h, s, 0)
+  for (let step = 0; step < 24; step++) {
+    const mid = (low + high) / 2
+    const candidate = hslRgb(h, s, mid)
+    if (rasterContrast(candidate, background) >= LIGHT_RASTER_CONTRAST) {
+      low = mid
+      best = candidate
+    } else high = mid
+  }
+  return rgbHex(best)
+}
+
+type RasterRgb = readonly [number, number, number]
+
+function hexRgb(color: string): RasterRgb {
+  const value = Number.parseInt(color.slice(1), 16)
+  return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]
+}
+
+function rgbHex(rgb: readonly number[]): string {
+  return `#${rgb.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`
+}
+
+function rasterLuminance([r, g, b]: RasterRgb): number {
+  const channel = (value: number) => {
+    const scaled = value / 255
+    return scaled <= 0.03928 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+function rasterContrast(first: RasterRgb, second: RasterRgb): number {
+  const [lighter, darker] = [rasterLuminance(first), rasterLuminance(second)].sort((a, b) => b - a)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+function rgbHsl([r, g, b]: RasterRgb): { h: number; s: number; l: number } {
+  const red = r / 255
+  const green = g / 255
+  const blue = b / 255
+  const max = Math.max(red, green, blue)
+  const min = Math.min(red, green, blue)
+  const l = (max + min) / 2
+  if (max === min) return { h: 0, s: 0, l }
+  const delta = max - min
+  const s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min)
+  const hue =
+    max === red
+      ? (green - blue) / delta + (green < blue ? 6 : 0)
+      : max === green
+        ? (blue - red) / delta + 2
+        : (red - green) / delta + 4
+  return { h: hue / 6, s, l }
+}
+
+function hslRgb(h: number, s: number, l: number): RasterRgb {
+  if (s === 0) return [l * 255, l * 255, l * 255]
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s
+  const p = 2 * l - q
+  const channel = (value: number) => {
+    const t = (value + 1) % 1
+    if (t < 1 / 6) return (p + (q - p) * 6 * t) * 255
+    if (t < 1 / 2) return q * 255
+    if (t < 2 / 3) return (p + (q - p) * (2 / 3 - t) * 6) * 255
+    return p * 255
+  }
+  return [channel(h + 1 / 3), channel(h), channel(h - 1 / 3)]
+}
+
 /** [cellCount, glyphIndex, fgPaletteIndex, bgPaletteIndex] */
 export type RasterRun = readonly [number, number, number, number]
 export type RasterImage = { width: number; height: number; rows: readonly (readonly RasterRun[])[] }

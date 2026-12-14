@@ -55,7 +55,7 @@ test("maps brand hues onto the shared theme roles", () => {
   const light = resolveThemeDocument(getGriphubTheme(), "light")
   expect(light.background.base.equals(RGBA.fromHex("#F7F9FC"))).toBeTrue()
   expect(light.text.base.equals(RGBA.fromHex("#0B1220"))).toBeTrue()
-  expect(light.text.action.primary.selected.equals(RGBA.fromHex("#0E9FB2"))).toBeTrue()
+  expect(light.text.action.primary.selected.equals(RGBA.fromHex("#08707C"))).toBeTrue()
   expect(light.categorical[1][400].equals(RGBA.fromHex("#5B3FD1"))).toBeTrue()
 })
 
@@ -65,6 +65,25 @@ test.each(["dark", "light"] as const)("griphub %s status feedback stays readable
     expect(contrast(theme.text.feedback[kind].base, theme.background.base)).toBeGreaterThanOrEqual(4.5)
     expect(contrast(theme.text.feedback[kind].base, theme.background.raised.base)).toBeGreaterThanOrEqual(4.5)
   }
+})
+
+test("griphub light selection and faint text clear AA on page and raised surfaces", () => {
+  const theme = resolveThemeDocument(getGriphubTheme(), "light")
+  const colors = [theme.text.action.primary.selected, theme.text.faint]
+  const surfaces = [theme.background.base, theme.background.raised.high]
+  for (const color of colors) {
+    for (const surface of surfaces) {
+      expect(contrast(color, surface)).toBeGreaterThanOrEqual(4.5)
+    }
+  }
+})
+
+test("griphub dark faint text clears AA without outshining muted", () => {
+  const theme = resolveThemeDocument(getGriphubTheme(), "dark")
+  const raised = theme.background.raised.high
+  expect(contrast(theme.text.faint, theme.background.base)).toBeGreaterThanOrEqual(4.5)
+  expect(contrast(theme.text.faint, raised)).toBeGreaterThanOrEqual(4.5)
+  expect(contrast(theme.text.muted, raised)).toBeGreaterThan(contrast(theme.text.faint, raised))
 })
 
 test("keeps the experimental opencode2 theme out of the global theme list", () => {

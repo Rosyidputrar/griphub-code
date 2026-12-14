@@ -13,6 +13,7 @@ import {
   RASTER_WORDMARK,
   rasterCellCount,
   rasterLayout,
+  rasterPalette,
   rasterSpanCount,
   rasterSweepProgress,
 } from "../../src/logo-raster"
@@ -51,6 +52,17 @@ function hex(color: RGBA) {
   return `#${[r, g, b].map((value) => value.toString(16).padStart(2, "0")).join("")}`
 }
 
+function luminance(color: RGBA) {
+  const channel = (value: number) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+  const [r, g, b] = color.toInts().map((value) => channel(value / 255))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function contrast(first: RGBA, second: RGBA) {
+  const [lighter, darker] = [luminance(first), luminance(second)].sort((a, b) => b - a)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
 function blockSpans(app: Awaited<ReturnType<typeof mount>>) {
   return app
     .captureSpans()
@@ -68,6 +80,29 @@ test("the committed raster data keeps the asset sizes and original colors", () =
   expect(RASTER_PALETTE).toContain("#7475f4")
   expect(RASTER_PALETTE).toContain("#00d7ff")
   expect(RASTER_PALETTE).toContain("#007b92")
+})
+
+test("the light raster palette inverts the plate and keeps accents readable", () => {
+  const light = rasterPalette("light")
+  expect(light).toHaveLength(RASTER_PALETTE.length)
+  expect(RASTER_PALETTE.indexOf("#ffffff")).toBeGreaterThan(-1)
+  expect(RASTER_PALETTE.indexOf("#fcfcfc")).toBeGreaterThan(-1)
+  expect(light[RASTER_PALETTE.indexOf("#ffffff")]).toBe("#000000")
+  expect(light[RASTER_PALETTE.indexOf("#fcfcfc")]).toBe("#030303")
+  for (const white of ["#ffffff", "#fcfcfc", "#fbfbfb"]) expect(light).not.toContain(white)
+
+  const surfaces = [RGBA.fromHex("#F7F9FC"), RGBA.fromHex("#EDF2F9")]
+  for (const accent of ["#41e0e9", "#00d7ff", "#5697f1", "#7475f4"]) {
+    const color = light[RASTER_PALETTE.indexOf(accent)]
+    expect(color).not.toBeNull()
+    for (const surface of surfaces) {
+      expect(contrast(RGBA.fromHex(color!), surface)).toBeGreaterThanOrEqual(4.5)
+    }
+  }
+})
+
+test("the dark raster palette stays identical to the committed asset", () => {
+  expect(rasterPalette("dark")).toBe(RASTER_PALETTE)
 })
 
 test("runs group adjacent cells into fewer spans", () => {
