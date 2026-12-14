@@ -18,11 +18,83 @@ $ProgressPreference = 'SilentlyContinue'
 
 function Write-Step($Message) { Write-Host $Message }
 
+function Resolve-Version($Value) {
+    $Normalized = if ($Value -match '^[vV]') { $Value.Substring(1) } else { $Value }
+    if ($Normalized -notmatch '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$') {
+        throw "Versi tidak valid: '$Value'. Gunakan format seperti 1.2.3 atau v1.2.3."
+    }
+    return $Normalized
+}
+
+function Invoke-Download($Uri, $OutFile) {
+    $Attempts = 3
+    for ($Attempt = 1; $Attempt -le $Attempts; $Attempt++) {
+        try {
+            # Arsip ±110 MB: beri waktu 5 menit per percobaan.
+            Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $OutFile -TimeoutSec 300
+            return
+        }
+        catch {
+            if ($Attempt -eq $Attempts) {
+                throw "Gagal mengunduh $Uri setelah $Attempts percobaan: $($_.Exception.Message)"
+            }
+            Write-Step "Unduhan gagal (percobaan $Attempt/$Attempts), mengulang dalam 2 detik ..."
+            Start-Sleep -Seconds 2
+        }
+    }
+}
+
+function Add-PathEntry($UserPath, $Entry) {
+    $Parts = @()
+    if ($UserPath) { $Parts = $UserPath -split ';' | Where-Object { $_ } }
+    if ($Parts -contains $Entry) { return $UserPath }
+    return (@($Parts) + $Entry) -join ';'
+}
+
+function Install-Binary($StagedPath, $TargetDir) {
+    New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
+
+    $Target = Join-Path $TargetDir 'griphub.exe'
+    $Backup = $Target + '.bak'
+    $HadPrevious = Test-Path $Target
+
+    # Salin (bukan pindahkan) binary lama ke backup; file lama tetap utuh sampai swap berhasil.
+    if ($HadPrevious) {
+        Copy-Item -Path $Target -Destination $Backup -Force
+    }
+
+    try {
+        Copy-Item -Path $StagedPath -Destination $Target -Force
+        & $Target --version
+        if ($LASTEXITCODE -ne 0) {
+            throw "Smoke test final gagal: $Target --version tidak berhasil."
+        }
+    }
+    catch {
+        if ($HadPrevious) {
+            Copy-Item -Path $Backup -Destination $Target -Force
+        } else {
+            Remove-Item -Path $Target -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    }
+
+    if ($HadPrevious) {
+        Remove-Item -Path $Backup -Force -ErrorAction SilentlyContinue
+    }
+
+    return $Target
+}
+
 if (-not [Environment]::Is64BitOperatingSystem) {
     throw "GripHub hanya tersedia untuk Windows x64."
 }
 
-if ($env:PROCESSOR_ARCHITECTURE -and $env:PROCESSOR_ARCHITECTURE -notmatch '^(AMD64|ARM64)$') {
+if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
+    throw "Belum ada build Windows ARM64 untuk GripHub; gunakan Windows x64 atau build dari sumber."
+}
+
+if ($env:PROCESSOR_ARCHITECTURE -and $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
     throw "Arsitektur tidak didukung: $env:PROCESSOR_ARCHITECTURE (butuh x64)."
 }
 
@@ -35,7 +107,7 @@ $InstallDir = Join-Path $env:LOCALAPPDATA 'griphub'
 $Asset = 'griphub-windows-x64.zip'
 
 if ($Version) {
-    $Version = $Version.TrimStart('v')
+    $Version = Resolve-Version $Version
     $ReleaseUrl = "$BaseUrl/download/v$Version"
 } else {
     $ReleaseUrl = "$BaseUrl/latest/download"
@@ -45,15 +117,16 @@ $ArchiveUrl = "$ReleaseUrl/$Asset"
 $SumsUrl = "$ReleaseUrl/SHA256SUMS"
 
 $TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("griphub-install-" + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
+$StagingDir = Join-Path $TempDir 'staging'
+New-Item -ItemType Directory -Path $StagingDir -Force | Out-Null
 
 try {
     $ArchivePath = Join-Path $TempDir $Asset
     $SumsPath = Join-Path $TempDir 'SHA256SUMS'
 
     Write-Step "Mengunduh $Asset ..."
-    Invoke-WebRequest -UseBasicParsing -Uri $ArchiveUrl -OutFile $ArchivePath
-    Invoke-WebRequest -UseBasicParsing -Uri $SumsUrl -OutFile $SumsPath
+    Invoke-Download -Uri $ArchiveUrl -OutFile $ArchivePath
+    Invoke-Download -Uri $SumsUrl -OutFile $SumsPath
 
     $expected = $null
     foreach ($line in Get-Content $SumsPath) {
@@ -73,27 +146,33 @@ try {
     }
     Write-Step "Checksum OK."
 
-    Write-Step "Memasang ke $InstallDir ..."
-    New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-    Expand-Archive -Path $ArchivePath -DestinationPath $InstallDir -Force
+    # Ekstrak ke staging supaya instalasi lama tidak tersentuh bila arsip rusak.
+    Write-Step "Mengekstrak ke staging ..."
+    Expand-Archive -Path $ArchivePath -DestinationPath $StagingDir -Force
 
-    $Exe = Join-Path $InstallDir 'griphub.exe'
-    if (-not (Test-Path $Exe)) {
+    $StagedExe = Join-Path $StagingDir 'griphub.exe'
+    if (-not (Test-Path $StagedExe)) {
         throw "Arsip tidak berisi griphub.exe."
     }
 
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    $parts = @()
-    if ($userPath) { $parts = $userPath -split ';' | Where-Object { $_ } }
-    if ($parts -notcontains $InstallDir) {
-        $newPath = (@($parts) + $InstallDir) -join ';'
-        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
-        Write-Step "Menambahkan $InstallDir ke PATH user. Buka terminal baru agar berlaku."
+    & $StagedExe --version
+    if ($LASTEXITCODE -ne 0) {
+        throw "Smoke test gagal: griphub.exe --version tidak berhasil."
     }
 
-    & $Exe --version
-    if ($LASTEXITCODE -ne 0) {
-        throw "Smoke test gagal: $Exe --version tidak berhasil."
+    if (Get-Process -Name griphub -ErrorAction SilentlyContinue) {
+        throw "griphub sedang berjalan. Tutup griphub lalu jalankan ulang installer ini."
+    }
+
+    Write-Step "Memasang ke $InstallDir ..."
+    $Exe = Install-Binary $StagedExe $InstallDir
+
+    # PATH user baru diubah setelah binary terpasang dan lolos smoke test final.
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $newPath = Add-PathEntry $userPath $InstallDir
+    if ($newPath -ne $userPath) {
+        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+        Write-Step "Menambahkan $InstallDir ke PATH user. Buka terminal baru agar berlaku."
     }
 
     Write-Step "Selesai. Jalankan 'griphub' dari terminal baru."
