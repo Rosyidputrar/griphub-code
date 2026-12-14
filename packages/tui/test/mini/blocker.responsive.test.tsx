@@ -214,16 +214,16 @@ test("roomy permission prompts retain their header and padded action bar", async
     const nodes = descendants(app.renderer.root).filter(
       (node): node is TextRenderable => node instanceof TextRenderable,
     )
-    const title = nodes.find((node) => node.plainText.includes("Permission required"))!
-    const action = nodes.find((node) => node.plainText === "Allow once")!
+    const title = nodes.find((node) => node.plainText.includes("Izin diperlukan"))!
+    const action = nodes.find((node) => node.plainText === "Izinkan sekali")!
     expect({ x: title.x, y: title.y }).toEqual({ x: 2, y: 1 })
     expect({ x: action.x, y: action.y }).toEqual({ x: 3, y: 18 })
-    expect(app.captureCharFrame().split("\n")[18]).toContain("⇆ select  enter confirm  esc reject")
+    expect(app.captureCharFrame().split("\n")[18]).toContain("⇆ pilih  enter konfirmasi  esc tolak")
     const scroll = descendants(app.renderer.root).find((node) => node instanceof ScrollBoxRenderable)!
     expect(scroll.x + scroll.width).toBe(109)
     app.mockInput.pressEnter()
     await settle(app)
-    expect(app.captureCharFrame()).toContain("Waiting for permission event…")
+    expect(app.captureCharFrame()).toContain("Menunggu event izin…")
   } finally {
     app.renderer.destroy()
   }
@@ -251,13 +251,13 @@ test("roomy rejection keeps the editor and confirmation hints inline", async () 
     await settle(app)
     const editor = app.renderer.currentFocusedEditor!
     const confirm = descendants(app.renderer.root).find(
-      (node) => node instanceof TextRenderable && node.plainText === "enter confirm",
+      (node) => node instanceof TextRenderable && node.plainText === "enter konfirmasi",
     )!
     expect(editor.y).toBe(18)
     expect(confirm.y).toBe(editor.y)
     expect(confirm.x).toBeGreaterThanOrEqual(editor.x + editor.width)
-    expect(app.captureCharFrame()).toContain("esc cancel")
-    expect(app.captureCharFrame()).toContain("Tell OpenCode what to do differently")
+    expect(app.captureCharFrame()).toContain("esc batal")
+    expect(app.captureCharFrame()).toContain("Beri tahu griphub code apa yang perlu diubah")
   } finally {
     app.renderer.destroy()
   }
@@ -337,7 +337,7 @@ test.each([
   )
   try {
     await settle(app)
-    for (const label of ["Allow once", "Always allow", "Reject"]) {
+    for (const label of ["Izinkan sekali", "Selalu izinkan", "Tolak"]) {
       expect(app.captureCharFrame()).toContain(label)
       const node = descendants(app.renderer.root).find(
         (node) => node instanceof TextRenderable && node.plainText === label,
@@ -400,10 +400,10 @@ test.each(["once", "always", "reject"] as const)(
       await settle(app)
       footer.event({ type: "stream.view", view: { type: "permission", request: permission } })
       await settle(app)
-      for (const label of ["Allow once", "Always allow", "Reject"]) expect(app.captureCharFrame()).toContain(label)
+      for (const label of ["Izinkan sekali", "Selalu izinkan", "Tolak"]) expect(app.captureCharFrame()).toContain(label)
       for (let index = 0; index < ["once", "always", "reject"].indexOf(choice); index++) app.mockInput.pressTab()
       await settle(app)
-      const label = choice === "once" ? "Allow once" : choice === "always" ? "Always allow" : "Reject"
+      const label = choice === "once" ? "Izinkan sekali" : choice === "always" ? "Selalu izinkan" : "Tolak"
       const node = descendants(app.renderer.root).find(
         (node) => node instanceof TextRenderable && node.plainText === label,
       )!
@@ -415,7 +415,7 @@ test.each(["once", "always", "reject"] as const)(
       await settle(app)
       if (choice !== "once") {
         expect(replies).toEqual([])
-        expect(app.captureCharFrame()).toContain(choice === "always" ? "Confirm" : "enter reject")
+        expect(app.captureCharFrame()).toContain(choice === "always" ? "Konfirmasi" : "enter tolak")
         app.mockInput.pressEnter()
         await settle(app)
       }
@@ -543,8 +543,8 @@ test("long permission paths, diffs and persistent scopes remain keyboard accessi
       scopes.push(app.captureCharFrame())
     }
     expect(scopes.join("\n")).toContain("GRANT_SENTINEL")
-    expect(app.captureCharFrame()).toContain("Confirm")
-    expect(app.captureCharFrame()).toContain("Cancel")
+    expect(app.captureCharFrame()).toContain("Konfirmasi")
+    expect(app.captureCharFrame()).toContain("Batal")
     const end = scroll.scrollTop
     app.mockInput.pressKey("\x1b[5~")
     await settle(app)

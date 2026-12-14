@@ -259,7 +259,7 @@ test("permission rejection text keeps its draft and regains focus when its scope
   try {
     panes.setActive(true)
     panes.app.mockInput.pressEscape()
-    await panes.app.waitForFrame((frame) => frame.includes("Reject permission"))
+    await panes.app.waitForFrame((frame) => frame.includes("Tolak izin"))
     const input = panes.app.renderer.currentFocusedEditor
     expect(input).not.toBeNull()
     await panes.app.mockInput.typeText("choose another command")

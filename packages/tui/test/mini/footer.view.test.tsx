@@ -651,7 +651,7 @@ test("direct footer preserves a partial multi-field form draft across permission
       },
     })
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("Permission required")
+    expect(app.captureCharFrame()).toContain("Izin diperlukan")
 
     app.setView({ type: "form", request })
     await app.renderOnce()
@@ -2529,8 +2529,8 @@ test("direct permission buttons use secondary text over the native V2 light pane
   try {
     await app.renderOnce()
     const spans = app.captureSpans().lines.flatMap((line) => line.spans)
-    const inactive = spans.find((span) => span.text.includes("Reject"))!
-    const selected = spans.find((span) => span.text.includes("Allow once"))!
+    const inactive = spans.find((span) => span.text.includes("Tolak"))!
+    const selected = spans.find((span) => span.text.includes("Izinkan sekali"))!
     expect(inactive.fg.toInts()).toEqual((theme.footer.actionSecondaryText as RGBA).toInts())
     expect(inactive.bg.toInts()).toEqual((theme.footer.pane as RGBA).toInts())
     expect(selected.fg.toInts()).toEqual((theme.footer.actionFocusedText as RGBA).toInts())

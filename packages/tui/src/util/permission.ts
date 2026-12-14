@@ -168,11 +168,11 @@ export function permissionAlwaysLines(input: { action: string; save?: ReadonlyAr
 }
 
 export function permissionOptionLabel(option: "once" | "always" | "reject" | "confirm" | "cancel") {
-  if (option === "once") return "Allow once"
-  if (option === "always") return "Always allow"
-  if (option === "reject") return "Reject"
-  if (option === "confirm") return "Confirm"
-  return "Cancel"
+  if (option === "once") return "Izinkan sekali"
+  if (option === "always") return "Selalu izinkan"
+  if (option === "reject") return "Tolak"
+  if (option === "confirm") return "Konfirmasi"
+  return "Batal"
 }
 
 function normalizeInput(action: string, value: unknown): Dict {
