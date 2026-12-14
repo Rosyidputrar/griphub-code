@@ -64,9 +64,17 @@ export type Model = {
   readonly floorCredits: number | null
 }
 
+/** A restored balance plus when the portal last read it live; `null` means an older file did not record it. */
+export type Restored = Usage & {
+  readonly balanceAt: string | null
+}
+
 /** The bridge the TUI reads: balances and model health, never credentials. */
 export type Snapshot = {
+  /** When this snapshot was written; it is not the age of the balance. */
   readonly updatedAt: string
+  /** When the portal last read the balance live, or null when unknown. */
+  readonly balanceAt: string | null
   /** A fingerprint of the API key that produced this account state. */
   readonly keyHash: string
   readonly balance: number | null
@@ -81,6 +89,7 @@ const encoder = new TextEncoder()
 // Only the account fields are read back: a previous file may be older than the current catalog.
 const Stored = Schema.Struct({
   keyHash: Schema.optional(Schema.NullOr(Schema.String)),
+  balanceAt: Schema.optional(Schema.NullOr(Schema.String)),
   balance: Schema.optional(Schema.NullOr(Schema.Number)),
   discountRate: Schema.optional(Schema.NullOr(Schema.Number)),
   creditExpiresAt: Schema.optional(Schema.NullOr(Schema.String)),
@@ -91,11 +100,15 @@ const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(Stored))
 export const snapshot = (input: {
   readonly now: number
   readonly keyHash: string
+  /** Milliseconds of the last live portal read; 0 or absent when unknown. */
+  readonly balanceAt?: number
   readonly usage: Usage
   readonly models: readonly CatalogModel[]
 }): Snapshot => ({
   updatedAt: new Date(input.now).toISOString(),
   keyHash: input.keyHash,
+  // Only a live portal read advances this; a restore keeps the time the balance was actually read.
+  balanceAt: input.balanceAt !== undefined && input.balanceAt > 0 ? new Date(input.balanceAt).toISOString() : null,
   balance: input.usage.balance,
   discountRate: input.usage.discountRate,
   creditExpiresAt: input.usage.creditExpiresAt,
@@ -134,7 +147,9 @@ export const restore = (fs: Files, directory: string, keyHash: string) =>
       balance: stored.balance ?? null,
       discountRate: stored.discountRate ?? null,
       creditExpiresAt: stored.creditExpiresAt ?? null,
-    } satisfies Usage
+      // A file written before this field existed reports an unknown balance time rather than guessing from updatedAt.
+      balanceAt: stored.balanceAt ?? null,
+    } satisfies Restored
   })
 
 /**

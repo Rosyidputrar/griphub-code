@@ -10,7 +10,10 @@ export type Model = {
 }
 
 export type Snapshot = {
+  /** When this snapshot was written; it is not the age of the balance. */
   readonly updatedAt: string
+  /** When the portal last read the balance live, or null when unknown. */
+  readonly balanceAt: string | null
   readonly balance: number | null
   readonly discountRate: number | null
   readonly creditExpiresAt: string | null
@@ -20,6 +23,9 @@ export type Snapshot = {
 const FILE = "usage.json"
 const CREDIT_RUPIAH = 300
 const POLL_INTERVAL = 5_000
+
+/** Past this age a balance is a last-known value instead of a live one. */
+export const BALANCE_MAX_AGE_MS = 10 * 60_000
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
 
 const isRecord = (input: unknown): input is Record<string, unknown> =>
@@ -45,6 +51,8 @@ export function parse(input: unknown): Snapshot | undefined {
   if (!isRecord(input) || typeof input.updatedAt !== "string" || !Array.isArray(input.models)) return undefined
   return {
     updatedAt: input.updatedAt,
+    // Files written before the field existed report an unknown balance time, not the snapshot write time.
+    balanceAt: stringOrNull(input.balanceAt),
     balance: numberOrNull(input.balance),
     discountRate: numberOrNull(input.discountRate),
     creditExpiresAt: stringOrNull(input.creditExpiresAt),
@@ -65,8 +73,26 @@ export function formatRupiah(credits: number) {
   return `Rp${rupiah.format(credits * CREDIT_RUPIAH)}`
 }
 
-export function health(models: readonly Pick<Model, "healthy">[]): "up" | "down" {
+/** Health of the selected model when the snapshot knows it, otherwise whether any model is healthy. */
+export function health(models: readonly Pick<Model, "id" | "healthy">[], modelID?: string): "up" | "down" {
+  const selected = modelID === undefined ? undefined : models.find((item) => item.id === modelID)
+  if (selected) return selected.healthy ? "up" : "down"
   return models.some((item) => item.healthy) ? "up" : "down"
+}
+
+/** Milliseconds since the balance was last read live; null when the snapshot does not know. */
+export function balanceAge(snapshot: Pick<Snapshot, "balanceAt">, now: number): number | null {
+  if (!snapshot.balanceAt) return null
+  const at = Date.parse(snapshot.balanceAt)
+  if (!Number.isFinite(at)) return null
+  // Clock skew can put a portal read slightly in the future; treat it as just read.
+  return Math.max(0, now - at)
+}
+
+/** A missing or older-than-ten-minutes balance must never be shown as a live one. */
+export function isBalanceStale(snapshot: Pick<Snapshot, "balanceAt">, now: number) {
+  const age = balanceAge(snapshot, now)
+  return age === null || age >= BALANCE_MAX_AGE_MS
 }
 
 /** Polls the shared snapshot so another process can refresh the balance while Home is open. */

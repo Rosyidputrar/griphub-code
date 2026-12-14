@@ -172,6 +172,8 @@ export const GriphubPlugin = define({
       value: undefined as GriphubUsage.Usage | undefined,
       live: false,
       liveAt: 0,
+      // When the portal last read this balance live (ms); 0 means a restored or otherwise unknown reading.
+      balanceAt: 0,
       keyHash: undefined as string | undefined,
       at: 0,
     }
@@ -179,6 +181,7 @@ export const GriphubPlugin = define({
       usage.value = undefined
       usage.live = false
       usage.liveAt = 0
+      usage.balanceAt = 0
       usage.keyHash = undefined
       usage.at = 0
     }
@@ -192,13 +195,14 @@ export const GriphubPlugin = define({
           if (!catalog || catalog.models.length === 0 || !keyHash) return
           // Capture the account state before the clock yield so a key switch cannot pair it with another hash.
           const value = usage.value ?? { balance: null, discountRate: null, creditExpiresAt: null }
+          const balanceAt = usage.balanceAt
           const models = catalog.models
           const now = yield* Clock.currentTimeMillis
           // A switch may have deleted the file while this fiber waited; never resurrect the previous account's snapshot.
           if (usage.keyHash !== keyHash) return
           yield* GriphubUsage.write(fs, {
             directory: global.data,
-            snapshot: GriphubUsage.snapshot({ now, keyHash, usage: value, models }),
+            snapshot: GriphubUsage.snapshot({ now, keyHash, balanceAt, usage: value, models }),
           }).pipe(Effect.ignore)
         }),
       )
@@ -242,6 +246,7 @@ export const GriphubPlugin = define({
       usage.value = body
       usage.live = true
       usage.liveAt = readAt
+      usage.balanceAt = readAt
       usage.keyHash = keyHash
       yield* publishSoon()
       return { balance: body.balance, live: true } satisfies GriphubUsage.Reading
@@ -271,6 +276,7 @@ export const GriphubPlugin = define({
       usage.value = usageFrom(body)
       usage.live = true
       usage.liveAt = readAt
+      usage.balanceAt = readAt
       usage.keyHash = keyHash
       usage.at = readAt
       yield* publishSoon()
@@ -368,7 +374,10 @@ export const GriphubPlugin = define({
       // A previous run's snapshot seeds the displayed balance, but never as a live reading the gate may enforce.
       const restored = yield* GriphubUsage.restore(fs, global.data, keyHash)
       if (restored) {
+        const balanceAt = restored.balanceAt === null ? 0 : Date.parse(restored.balanceAt)
         usage.value = restored
+        // Display only: the gate stays closed for a restored balance, but keep the time it was actually read.
+        usage.balanceAt = Number.isFinite(balanceAt) ? balanceAt : 0
         usage.live = false
         usage.liveAt = 0
       }
@@ -427,6 +436,8 @@ export const GriphubPlugin = define({
         usage.value = loaded.usage
         usage.keyHash = keyHash
         usage.at = loaded.usageAt
+        // The shared cache records when its portal read happened; never move that time backwards.
+        usage.balanceAt = Math.max(usage.balanceAt, loaded.usageAt)
         usage.live = GriphubUsage.stillLive({ live: true, liveAt: loaded.usageAt }, yield* Clock.currentTimeMillis)
         if (usage.live) usage.liveAt = loaded.usageAt
       }

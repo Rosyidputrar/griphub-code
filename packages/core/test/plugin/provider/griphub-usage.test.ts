@@ -10,6 +10,7 @@ import { it } from "../../lib/effect"
 
 const usage = { balance: 47.95, discountRate: 0, creditExpiresAt: "2027-01-10T17:42:32.930Z" }
 const keyHash = SharedCache.fingerprint("sk-live-123")
+const balanceAt = Date.parse("2026-12-14T02:30:00.000Z")
 
 const models = [
   { id: "glm-5.4", healthy: true, creditsPerMillion: 4, floorCredits: 0.1 },
@@ -20,9 +21,10 @@ describe("griphub usage snapshot", () => {
   it.effect("serializes the catalog and account state", () =>
     Effect.sync(() => {
       expect(
-        GriphubUsage.snapshot({ now: Date.parse("2026-12-14T03:00:00.000Z"), keyHash, usage, models }),
+        GriphubUsage.snapshot({ now: Date.parse("2026-12-14T03:00:00.000Z"), keyHash, balanceAt, usage, models }),
       ).toEqual({
         updatedAt: "2026-12-14T03:00:00.000Z",
+        balanceAt: "2026-12-14T02:30:00.000Z",
         keyHash,
         balance: 47.95,
         discountRate: 0,
@@ -38,7 +40,7 @@ describe("griphub usage snapshot", () => {
   it.effect("keeps the API key out of the snapshot even when the caller carries it", () =>
     Effect.sync(() => {
       const leaked = { ...usage, apiKey: "sk-live-123", key: "sk-other-456" } as GriphubUsage.Usage
-      const snapshot = GriphubUsage.snapshot({ now: Date.now(), keyHash, usage: leaked, models })
+      const snapshot = GriphubUsage.snapshot({ now: Date.now(), keyHash, balanceAt, usage: leaked, models })
       const text = JSON.stringify(snapshot)
       expect(text).not.toContain("sk-")
       expect(text).not.toContain("apiKey")
@@ -54,6 +56,7 @@ describe("griphub usage snapshot", () => {
       const snapshot = GriphubUsage.snapshot({
         now: Date.parse("2026-12-14T03:00:00.000Z"),
         keyHash,
+        balanceAt,
         usage,
         models,
       })
@@ -65,7 +68,10 @@ describe("griphub usage snapshot", () => {
       expect(JSON.parse(text)).toEqual(snapshot)
       const info = yield* Effect.promise(() => fs.stat(target))
       expect(info.mode & 0o777).toBe(0o600)
-      expect(yield* GriphubUsage.restore(files, directory, keyHash)).toEqual(usage)
+      expect(yield* GriphubUsage.restore(files, directory, keyHash)).toEqual({
+        ...usage,
+        balanceAt: "2026-12-14T02:30:00.000Z",
+      })
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   )
 
@@ -77,11 +83,65 @@ describe("griphub usage snapshot", () => {
       const target = path.join(directory, "usage.json")
       yield* GriphubUsage.write(files, {
         directory,
-        snapshot: GriphubUsage.snapshot({ now: Date.now(), keyHash, usage, models }),
+        snapshot: GriphubUsage.snapshot({ now: Date.now(), keyHash, balanceAt, usage, models }),
       })
 
       expect(yield* GriphubUsage.restore(files, directory, "0000000000000000")).toBeUndefined()
       expect(yield* Effect.promise(() => Bun.file(target).exists())).toBe(false)
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  )
+
+  it.effect("restores an older file without balanceAt as unknown", () =>
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem
+      const root = (yield* tmpdirScoped("griphub-usage-")).path
+      const directory = path.join(root, "griphub")
+      yield* files.makeDirectory(directory, { recursive: true })
+      yield* Effect.promise(() =>
+        Bun.write(path.join(directory, "usage.json"), JSON.stringify({ keyHash, ...usage })),
+      )
+
+      expect(yield* GriphubUsage.restore(files, directory, keyHash)).toEqual({ ...usage, balanceAt: null })
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  )
+
+  it.effect("keeps a restored balance time across a later publish and advances it on a live read", () =>
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem
+      const root = (yield* tmpdirScoped("griphub-usage-")).path
+      const directory = path.join(root, "griphub")
+      yield* GriphubUsage.write(files, {
+        directory,
+        snapshot: GriphubUsage.snapshot({
+          now: Date.parse("2026-12-14T03:00:00.000Z"),
+          keyHash,
+          balanceAt,
+          usage,
+          models,
+        }),
+      })
+
+      const restored = yield* GriphubUsage.restore(files, directory, keyHash)
+      expect(restored).not.toBeUndefined()
+      if (!restored) return
+      expect(restored.balanceAt).toBe("2026-12-14T02:30:00.000Z")
+
+      // Publishing a restored snapshot later must keep the portal reading time, not reuse updatedAt as its age.
+      const republished = GriphubUsage.snapshot({
+        now: Date.parse("2026-12-14T04:00:00.000Z"),
+        keyHash,
+        balanceAt: restored.balanceAt === null ? 0 : Date.parse(restored.balanceAt),
+        usage: restored,
+        models,
+      })
+      expect(republished.updatedAt).toBe("2026-12-14T04:00:00.000Z")
+      expect(republished.balanceAt).toBe("2026-12-14T02:30:00.000Z")
+
+      // A successful live portal read stamps the new time.
+      const liveAt = Date.parse("2026-12-14T05:00:00.000Z")
+      expect(GriphubUsage.snapshot({ now: liveAt, keyHash, balanceAt: liveAt, usage, models }).balanceAt).toBe(
+        "2026-12-14T05:00:00.000Z",
+      )
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   )
 

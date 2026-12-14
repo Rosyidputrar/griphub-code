@@ -19,7 +19,7 @@ import { FadeInText } from "../component/fade-in-text"
 import { Stack } from "../design/primitives"
 import { densityFor, gap, measureFor, space } from "../design/tokens"
 import { copy } from "../copy"
-import { createGriphubUsage, formatRupiah, health, type Snapshot } from "../griphub-usage"
+import { createGriphubUsage, formatRupiah, health, isBalanceStale, type Snapshot } from "../griphub-usage"
 
 const placeholder = {
   normal: copy.prompt.home,
@@ -174,10 +174,15 @@ export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?
   return (
     <Show when={props.usage}>
       {(usage) => {
-        const state = () => health(usage().models)
+        const state = () => health(usage().models, props.model)
         const balance = () => {
           const value = usage().balance
           return value === null ? undefined : formatRupiah(value)
+        }
+        const stale = () => isBalanceStale(usage(), Date.now())
+        const label = () => {
+          if (balance() === undefined) return "saldo tidak diketahui"
+          return stale() ? `saldo terakhir ${balance()}` : `saldo ${balance()}`
         }
         return (
           <text fg={theme.text.muted}>
@@ -188,9 +193,15 @@ export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?
             >
               {state() === "up" ? "● up" : "○ down"}
             </span>
-            {balance() ? ` · saldo ` : ""}
-            {/* The theme has no money role yet, so money maps to the warning hue until it does. */}
-            {balance() ? <span style={{ fg: theme.text.feedback.warning.base }}>{balance()}</span> : ""}
+            {/* The theme has no money role yet, so a live balance maps to warning; a stale one stays muted. */}
+            {" · "}
+            <span
+              style={{
+                fg: balance() !== undefined && !stale() ? theme.text.feedback.warning.base : theme.text.muted,
+              }}
+            >
+              {label()}
+            </span>
             {props.model ? ` · ${props.model}` : ""}
             {props.effort ? ` · ${props.effort}` : ""}
           </text>
