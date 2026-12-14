@@ -1,6 +1,6 @@
 import type { ModelInfo } from "@opencode/client"
 import { useRenderer } from "@opentui/solid"
-import { createMemo, createSignal, onCleanup, Show } from "solid-js"
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
 import { useLocal } from "../context/local"
 import { DialogSelect } from "../ui/dialog-select"
 import { DIALOG_LIST_INSET, useDialog } from "../ui/dialog"
@@ -12,8 +12,9 @@ import { useData } from "../context/data"
 import { modelPreferenceKey } from "../model-preference"
 import { useLocation } from "../context/location"
 import { useNewDesigns } from "../config"
+import { read, type Snapshot } from "../griphub-usage"
 import { DialogFreeModels } from "./dialog-model-free"
-import { FavoriteMarker, isFreeModel, prioritizeFavorites, sortModelOptions } from "./model-options"
+import { FavoriteMarker, ModelDetail, isFreeModel, prioritizeFavorites, sortModelOptions } from "./model-options"
 import { Spinner } from "./spinner"
 
 const signInDefaults = new Map([["google-ai-plan", { modelID: "gemini-4-hydrogen", variant: "high" }]])
@@ -83,6 +84,24 @@ function DialogConnectedModels(props: {
   const data = useData()
   const location = useLocation()
   const [query, setQuery] = createSignal("")
+  // The usage snapshot is written by the provider plugin's own poll. Read it once here; the dialog is short-lived.
+  const [usage, setUsage] = createSignal<Snapshot>()
+  onMount(() => {
+    void read().then(setUsage)
+  })
+  // Only griphub prices are quoted in rupiah. Its snapshot holds the credit rate the USD cost only approximates.
+  const detailFor = (model: ModelInfo) => {
+    if (model.providerID !== "griphub") return undefined
+    return () => {
+      const entry = usage()?.models.find((item) => item.id === model.id)
+      return (
+        <ModelDetail
+          model={model}
+          price={entry ? { creditsPerMillion: entry.creditsPerMillion, floorCredits: entry.floorCredits } : undefined}
+        />
+      )
+    }
+  }
   // Under new designs, favoriting does not reorder the list until the dialog is reopened.
   const favoritesAtOpen = [...local.model.favorite()]
   const favoritePriority = new Set(favoritesAtOpen.map(modelPreferenceKey))
@@ -144,6 +163,7 @@ function DialogConnectedModels(props: {
             // falling back to the provider name.
             searchDescription: newDesigns() ? (provider?.name ?? model.providerID) : undefined,
             searchFooter: newDesigns() ? (trailing(model, favorite) ?? "") : undefined,
+            detail: detailFor(model),
             free: isFreeModel(model),
             onSelect() {
               props.onSelect(model.providerID, model.id)
@@ -184,6 +204,7 @@ function DialogConnectedModels(props: {
             description: provider?.name ?? model.providerID,
             category,
             footer: trailing(model, isFavorite(item)),
+            detail: detailFor(model),
             onSelect: () => {
               props.onSelect(model.providerID, model.id)
             },

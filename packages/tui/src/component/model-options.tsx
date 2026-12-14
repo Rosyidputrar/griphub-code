@@ -39,6 +39,46 @@ export function isFreeModel(model: { cost: ReadonlyArray<{ input: number }> }) {
   return model.cost.length > 0 && model.cost.every((cost) => cost.input === 0)
 }
 
+const CREDIT_RUPIAH = 300
+const DEFAULT_USD_IDR = 16_500
+const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
+
+/** A griphub model's credits per million tokens, with the per-request floor when the portal reports one. */
+export type ModelPrice = {
+  readonly creditsPerMillion: number | null
+  readonly floorCredits: number | null
+}
+
+/** The exchange rate the provider plugin used to turn credits into USD: `GRIPHUB_USD_IDR`, or Rp16.500 per USD. */
+function usdIDR() {
+  const value = Number(process.env.GRIPHUB_USD_IDR)
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_USD_IDR
+}
+
+/** A rupiah amount per million tokens, such as `Rp1.200/M`. */
+export function formatRupiahPerMillion(amount: number) {
+  return `Rp${rupiah.format(Math.round(amount))}/M`
+}
+
+/** The per-request minimum, such as `min Rp3` for a 0.01-credit floor. */
+export function formatFloor(floorCredits: number) {
+  return `min Rp${rupiah.format(Math.round(floorCredits * CREDIT_RUPIAH))}`
+}
+
+/**
+ * The selected model's price per million tokens, from its griphub credit rate when there is one and otherwise from
+ * the USD cost the plugin filled in. The credit rate is exact; converting the rounded USD cost only estimates it.
+ */
+export function formatModelPrice(model: { cost: ReadonlyArray<{ input: number }> }, price?: ModelPrice): string {
+  const cost = model.cost[0]
+  if (!cost && price?.creditsPerMillion == null) return ""
+  const amount =
+    price?.creditsPerMillion != null ? price.creditsPerMillion * CREDIT_RUPIAH : (cost?.input ?? 0) * usdIDR()
+  const text = amount === 0 ? "Free" : formatRupiahPerMillion(amount)
+  if (price?.floorCredits != null && price.floorCredits > 0) return `${text} · ${formatFloor(price.floorCredits)}`
+  return text
+}
+
 /** The favorite marker. A styled span keeps its color on the highlighted row, where plain trailing text turns secondary. */
 export function FavoriteMarker() {
   const theme = useTheme().surface("dialog")
@@ -51,15 +91,15 @@ export function FavoriteMarker() {
  */
 export function ModelDetail(props: {
   model: ModelInfo
-  price?: boolean
+  price?: boolean | ModelPrice
   usage?: { readonly text: string; readonly danger?: boolean }
 }) {
   const theme = useTheme().surface("dialog")
   const price = () => {
-    if (isFreeModel(props.model)) return "Free"
-    const cost = props.model.cost[0]
-    if (!cost) return ""
-    return `$${dollars(cost.input)}/$${dollars(cost.output)}`
+    if (props.price === false) return ""
+    const quote = typeof props.price === "object" ? props.price : undefined
+    if (!quote && isFreeModel(props.model)) return "Free"
+    return formatModelPrice(props.model, quote)
   }
   const facts = () =>
     [
@@ -98,15 +138,11 @@ export function ModelDetail(props: {
           <text fg={usage().danger ? theme.text.feedback.error.base : theme.text.muted} wrapMode="none">
             {usage().text}
           </text>
-          {list([...(price() && price() !== "Free" ? [`${price()} per 1M`] : [price()]), ...facts()].filter(Boolean))}
+          {list([price(), ...facts()].filter(Boolean))}
         </box>
       )}
     </Show>
   )
-}
-
-function dollars(value: number) {
-  return String(Number(value.toFixed(2)))
 }
 
 function modality(value: string) {
