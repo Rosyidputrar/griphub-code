@@ -95,7 +95,7 @@ export function DiffViewerFileTree(props: DiffViewerFileTreeProps) {
               wrapMode="none"
               selectable={false}
             >
-              {props.source ?? "Files"}
+              {props.source ?? "File"}
             </text>
             <Show when={props.sourceDetail}>
               <text fg={theme.text.muted} selectable={false} flexGrow={1} minWidth={0} wrapMode="none" truncate>
@@ -105,7 +105,7 @@ export function DiffViewerFileTree(props: DiffViewerFileTreeProps) {
           </box>
           <text id="diff-review-count" fg={theme.text.muted} wrapMode="none" flexShrink={0}>
             {reviewedCount()}/{props.files.length}
-            {props.source ? "" : " reviewed"}
+            {props.source ? "" : " ditinjau"}
           </text>
         </box>
         <scrollbox

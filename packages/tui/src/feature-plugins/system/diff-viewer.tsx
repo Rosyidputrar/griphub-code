@@ -79,11 +79,14 @@ function storedView(value: unknown): DiffView | undefined {
 }
 
 const DIFF_SOURCES = {
-  branch: { label: "All", description: "Branch + local changes" },
-  committed: { label: "Committed", description: "Branch commits only" },
-  working: { label: "Uncommitted", description: "Local changes only" },
-  turn: { label: "Last turn", description: "Latest session turn" },
+  branch: { label: "Semua", description: "Branch + local changes" },
+  committed: { label: "Ter-commit", description: "Branch commits only" },
+  working: { label: "Belum di-commit", description: "Local changes only" },
+  turn: { label: "Turn terakhir", description: "Latest session turn" },
 } satisfies Record<DiffMode, { label: string; description: string }>
+
+// The chooser pads labels to one column so every description starts at the same x.
+const SOURCE_LABEL_WIDTH = Math.max("Base".length, ...Object.values(DIFF_SOURCES).map((source) => source.label.length))
 
 const VCS_SOURCES = ["branch", "committed", "working"] as const
 
@@ -792,7 +795,7 @@ export function DiffViewerContent(props: {
           ...props.sources.map((source) => ({
             value: source,
             title: DIFF_SOURCES[source].label,
-            titleView: DIFF_SOURCES[source].label.padEnd(11),
+            titleView: DIFF_SOURCES[source].label.padEnd(SOURCE_LABEL_WIDTH),
             description: DIFF_SOURCES[source].description,
             onSelect() {
               dialog.clear()
@@ -803,7 +806,7 @@ export function DiffViewerContent(props: {
             ? [
                 {
                   title: "Base",
-                  titleView: "Base".padEnd(11),
+                  titleView: "Base".padEnd(SOURCE_LABEL_WIDTH),
                   value: "base" as const,
                   description: props.sourceBase?.name ?? "Choose…",
                   onSelect: props.onChooseBase,
@@ -906,15 +909,15 @@ export function DiffViewerContent(props: {
         <Switch>
           <Match when={props.loading}>
             <box flexGrow={1} padding={2} paddingTop={compact() ? 1 : 2}>
-              <text fg={theme.text.muted}>Loading diff…</text>
+              <text fg={theme.text.muted}>Memuat diff…</text>
             </box>
           </Match>
           <Match when={!props.loading && props.error}>
             <box flexGrow={1} padding={2} paddingTop={compact() ? 1 : 2}>
               <text fg={theme.text.feedback.error.base}>
                 {!props.sourceBase && needsBase(mode())
-                  ? "Could not load diff. Choose a base branch from Diff source, or select Uncommitted."
-                  : "Could not load diff. Reopen the diff viewer to try again."}
+                  ? "Gagal memuat diff. Pilih base branch dari Diff source, atau pilih Belum di-commit."
+                  : "Gagal memuat diff. Buka ulang diff viewer untuk mencoba lagi."}
               </text>
             </box>
           </Match>
@@ -927,7 +930,7 @@ export function DiffViewerContent(props: {
           </Match>
           <Match when={!props.loading && files().length === 0}>
             <box flexGrow={1} padding={2} paddingTop={compact() ? 1 : 2}>
-              <text fg={theme.text.muted}>No changes to show</text>
+              <text fg={theme.text.muted}>Tidak ada perubahan</text>
             </box>
           </Match>
           <Match when={!props.loading}>
@@ -1042,7 +1045,7 @@ export function DiffViewerContent(props: {
                                   ✓
                                 </text>
                               </Show>
-                              <Show when={!image()} fallback={<text fg={theme.text.muted}>Image</text>}>
+                              <Show when={!image()} fallback={<text fg={theme.text.muted}>Gambar</text>}>
                                 <text flexShrink={0} fg={reviewed() ? theme.text.muted : theme.diff.text.added}>
                                   +{entry.file.additions}
                                 </text>

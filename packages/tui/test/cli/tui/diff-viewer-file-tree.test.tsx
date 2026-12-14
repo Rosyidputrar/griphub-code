@@ -31,7 +31,7 @@ describe("DiffViewerFileTree", () => {
     ))
 
     expect(visibleLines(frame)).toEqual([
-      "Files 0/5 reviewed",
+      "File 0/5 ditinjau",
       "▾ a",
       "│ ≡ alpha.ts ?",
       "│ ≡ zeta.ts ?",
@@ -54,7 +54,7 @@ describe("DiffViewerFileTree", () => {
       <DiffViewerFileTree width={32} files={[]} loading={false} error={undefined} />
     ))
 
-    expect(loading).not.toContain("Loading diff…")
+    expect(loading).not.toContain("Memuat diff…")
     expect(loading).not.toContain("No files")
     expect(failed).not.toContain("Failed to load diff")
     expect(failed).not.toContain("No files")
@@ -84,7 +84,7 @@ describe("DiffViewerFileTree", () => {
       .split("\n")
       .slice(1)
       .filter((line) => line.trim())
-    expect(lines.find((line) => line.includes("Files"))?.indexOf("Files")).toBe(2)
+    expect(lines.find((line) => line.includes("File"))?.indexOf("File")).toBe(2)
     const file = lines.find((line) => line.includes("README.md"))!
     expect(file.indexOf("≡")).toBe(2)
     expect(file.slice(29, 32)).toBe("M  ")
@@ -98,7 +98,7 @@ describe("DiffViewerFileTree", () => {
     )
     const lines = frame.split("\n")
     expect(lines[0].trim()).toBe("")
-    expect(lines[1].indexOf("Files")).toBe(2)
+    expect(lines[1].indexOf("File")).toBe(2)
     expect(lines.find((line) => line.includes("README.md"))?.indexOf("≡")).toBe(2)
   })
 
@@ -132,7 +132,7 @@ describe("DiffViewerFileTree", () => {
           <DiffViewerFileTree width={32} files={files} loading={false} error={undefined} expandedNodes={collapsed} />
         )),
       ),
-    ).toEqual(["Files 0/2 reviewed", "▸ src/config", "≡ README.md ?"])
+    ).toEqual(["File 0/2 ditinjau", "▸ src/config", "≡ README.md ?"])
 
     expect(
       visibleLines(
@@ -146,7 +146,7 @@ describe("DiffViewerFileTree", () => {
           />
         )),
       ),
-    ).toEqual(["Files 0/2 reviewed", "▾ src/config", "│ ≡ tui.ts ?", "≡ README.md ?"])
+    ).toEqual(["File 0/2 ditinjau", "▾ src/config", "│ ≡ tui.ts ?", "≡ README.md ?"])
   })
 
   test.each(["dark", "light"] as const)(
@@ -169,7 +169,7 @@ describe("DiffViewerFileTree", () => {
         ),
         mode,
       )
-      expect(visibleLines(frame)).toEqual(["Files 1/2 reviewed", "≡ sidebar.tsx ✓", "src", "≡ sidebar.tsx M", "test"])
+      expect(visibleLines(frame)).toEqual(["File 1/2 ditinjau", "≡ sidebar.tsx ✓", "src", "≡ sidebar.tsx M", "test"])
       expect(frame).not.toMatch(/[│├└─]/)
     },
   )
@@ -188,7 +188,7 @@ describe("DiffViewerFileTree", () => {
       />
     ))
     const lines = visibleLines(frame)
-    expect(lines).toEqual(["Files 0/3 reviewed", "▾ src", "│ ≡ a.ts A", "│ ≡ b.ts M", "▾ test", "│ ≡ a.ts D"])
+    expect(lines).toEqual(["File 0/3 ditinjau", "▾ src", "│ ≡ a.ts A", "│ ≡ b.ts M", "▾ test", "│ ≡ a.ts D"])
     expect(frame).not.toMatch(/[├└─·]/)
     expect(frame).not.toMatch(/[\uE000-\uF8FF]/)
   })
@@ -203,7 +203,7 @@ describe("DiffViewerFileTree", () => {
         error={undefined}
       />
     ))
-    expect(visibleLines(frame)).toEqual(["Files 0/1 reviewed", "≡ sidebar.tsx M", "src"])
+    expect(visibleLines(frame)).toEqual(["File 0/1 ditinjau", "≡ sidebar.tsx M", "src"])
     const lines = frame.split("\n")
     expect(lines.find((line) => line.includes("src"))?.indexOf("src")).toBe(
       lines.find((line) => line.includes("sidebar.tsx"))?.indexOf("sidebar.tsx"),
@@ -242,7 +242,7 @@ async function renderFrame(component: () => JSX.Element, mode: "dark" | "light" 
     { width: 40, height: 20 },
   )
   try {
-    return await app.waitForFrame((frame) => frame.includes("Files"))
+    return await app.waitForFrame((frame) => frame.includes("File"))
   } finally {
     app.renderer.destroy()
   }
