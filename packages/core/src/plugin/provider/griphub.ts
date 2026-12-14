@@ -2,7 +2,7 @@ import { define } from "@opencode/plugin/effect/plugin"
 import { Money } from "@opencode/schema/money"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Global } from "@opencode/util/global"
-import { Clock, Duration, Effect, Option, Result, Schema, Stream } from "effect"
+import { Clock, Duration, Effect, Option, Result, Schema, Semaphore, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { App } from "../../app.js"
 import { Integration } from "../../integration.js"
@@ -158,65 +158,114 @@ export const GriphubPlugin = define({
     ) =>
       `griphub:${IntegrationConnection.key(connection) ?? "settings"}:${SharedCache.fingerprint(apiKey)}:${cloud}`
 
+    const scope = yield* Effect.scope
     const fs = yield* FSUtil.Service
     const global = yield* Global.Service
+    // Writes and removals share this permit so a key switch cannot be undone by an older in-flight write.
+    const snapshots = Semaphore.makeUnsafe(1)
+    const removeSnapshot = () =>
+      GriphubUsage.remove(fs, global.data).pipe(snapshots.withPermit)
 
-    // Credit balance goes stale quickly, so it is cached briefly instead of fetched on every step. A failed read keeps
-    // the last known value, and an unknown value never blocks a request.
-    const usage = { value: undefined as GriphubUsage.Usage | undefined, at: 0 }
+    // Credit balance goes stale quickly, so it is cached briefly instead of fetched on every step. `live` records
+    // whether the value came from the portal in this process: a restored or failed read must never gate a request.
+    const usage = {
+      value: undefined as GriphubUsage.Usage | undefined,
+      live: false,
+      keyHash: undefined as string | undefined,
+      at: 0,
+    }
+    const resetUsage = () => {
+      usage.value = undefined
+      usage.live = false
+      usage.keyHash = undefined
+      usage.at = 0
+    }
     // The local snapshot is a best-effort mirror for clients that cannot reach the plugin protocol: a write failure
-    // never fails a refresh, and unknown account fields stay null.
+    // never fails a refresh, and unknown account fields stay null. It is bound to the current key by its fingerprint.
     const publish = Effect.fnUntraced(function* () {
-      const catalog = discovered.value
-      if (!catalog || catalog.models.length === 0) return
-      yield* GriphubUsage.write(fs, {
-        directory: global.data,
-        snapshot: GriphubUsage.snapshot({
-          now: yield* Clock.currentTimeMillis,
-          usage: usage.value ?? { balance: null, discountRate: null, creditExpiresAt: null },
-          models: catalog.models,
+      yield* snapshots.withPermit(
+        Effect.gen(function* () {
+          const catalog = discovered.value
+          const keyHash = usage.keyHash
+          if (!catalog || catalog.models.length === 0 || !keyHash) return
+          // Capture the account state before the clock yield so a key switch cannot pair it with another hash.
+          const value = usage.value ?? { balance: null, discountRate: null, creditExpiresAt: null }
+          const models = catalog.models
+          const now = yield* Clock.currentTimeMillis
+          // A switch may have deleted the file while this fiber waited; never resurrect the previous account's snapshot.
+          if (usage.keyHash !== keyHash) return
+          yield* GriphubUsage.write(fs, {
+            directory: global.data,
+            snapshot: GriphubUsage.snapshot({ now, keyHash, usage: value, models }),
+          }).pipe(Effect.ignore)
         }),
-      }).pipe(Effect.ignore)
+      )
     })
+    // Activation must not wait on the write; the fiber stays inside the plugin scope, so shutdown cannot leak it.
+    const publishSoon = () => publish().pipe(Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid)
     const readUsage = Effect.fnUntraced(function* () {
       const now = yield* Clock.currentTimeMillis
-      if (usage.at !== 0 && now - usage.at < 30_000) return usage.value
+      if (usage.at !== 0 && now - usage.at < 30_000)
+        return { balance: usage.value?.balance, live: usage.live } satisfies GriphubUsage.Reading
       const { apiKey } = yield* active()
-      if (!apiKey) return usage.value
+      if (!apiKey) return GriphubUsage.failed(usage.value) satisfies GriphubUsage.Reading
+      const keyHash = SharedCache.fingerprint(apiKey)
+      // A balance from another account is never a live reading, even before the refresh notices the switch.
+      if (usage.keyHash !== undefined && usage.keyHash !== keyHash) {
+        resetUsage()
+        yield* removeSnapshot()
+      }
       // Back off to the next interval even when the portal is down.
+      const bound = usage.keyHash
       usage.at = now
-      usage.value = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
+      const body = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
         Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
         Effect.map(usageFrom),
         Effect.timeout("4 seconds"),
-        Effect.orElseSucceed(() => usage.value),
+        Effect.orElseSucceed(() => undefined),
       )
-      yield* publish()
-      return usage.value
+      // A switch during the read makes this response belong to another account; never apply it.
+      if (!body || usage.keyHash !== bound) {
+        // Keep the last value for display, but a failed read must fail open.
+        usage.live = false
+        return GriphubUsage.failed(usage.value) satisfies GriphubUsage.Reading
+      }
+      usage.value = body
+      usage.live = true
+      usage.keyHash = keyHash
+      yield* publishSoon()
+      return { balance: body.balance, live: true } satisfies GriphubUsage.Reading
     })
     // Fills the local snapshot in the background. The quota gate keeps its own short read, so this slower call never
     // delays a request and can wait longer for the portal.
     const refreshSnapshot = Effect.fnUntraced(function* () {
       const { apiKey } = yield* active()
       if (!apiKey) return
+      const keyHash = SharedCache.fingerprint(apiKey)
+      if (usage.keyHash !== undefined && usage.keyHash !== keyHash) {
+        resetUsage()
+        yield* removeSnapshot()
+      }
+      const bound = usage.keyHash
       const body = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
         Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
         Effect.timeout("10 seconds"),
         Effect.orElseSucceed(() => undefined),
       )
-      if (!body) return
+      if (!body || usage.keyHash !== bound) return
       usage.value = usageFrom(body)
+      usage.live = true
+      usage.keyHash = keyHash
       usage.at = yield* Clock.currentTimeMillis
-      yield* publish()
+      yield* publishSoon()
     })
-    yield* refreshSnapshot().pipe(Effect.forkScoped({ startImmediately: true }))
 
     yield* ctx.session.hook(
       "http.request",
       (event) =>
         Effect.gen(function* () {
-          const remaining = (yield* readUsage())?.balance
-          if (GriphubBudget.allows(remaining)) return
+          const reading = yield* readUsage()
+          if (!GriphubUsage.blocks(reading)) return
           // A 402 is what opencode maps to a quota error, so a step fails as an exhausted balance rather than auth.
           event.response = new Response(
             JSON.stringify({ error: { message: "Saldo kredit GripHub tidak mencukupi untuk melanjutkan." } }),
@@ -288,15 +337,25 @@ export const GriphubPlugin = define({
         Effect.forkScoped({ startImmediately: true }),
       )
 
-    // A previous run's snapshot already has the account state, so a restart shows its balance before any refresh.
-    const restored = yield* GriphubUsage.restore(fs, global.data)
-    if (restored && !usage.value) usage.value = restored
-
     // The catalog has to be ready while the plugin activates: a cold client reads it immediately after. Fetch it here
     // with a tight budget rather than through SharedCache, whose retries can outlast that read.
     const initial = yield* Effect.gen(function* () {
       const { connection, apiKey } = yield* active()
-      if (!apiKey) return undefined
+      if (!apiKey) {
+        // Logout must not leave the previous account's balance on disk.
+        resetUsage()
+        yield* removeSnapshot()
+        return undefined
+      }
+      const keyHash = SharedCache.fingerprint(apiKey)
+      if (usage.keyHash !== undefined && usage.keyHash !== keyHash) resetUsage()
+      // A previous run's snapshot seeds the displayed balance, but never as a live reading the gate may enforce.
+      const restored = yield* GriphubUsage.restore(fs, global.data, keyHash)
+      if (restored) {
+        usage.value = restored
+        usage.live = false
+      }
+      usage.keyHash = keyHash
       // Only /v1/models and model-status block activation. /api/user-usage is the slowest endpoint (seconds), so it is
       // left to the periodic ProviderRefresh background; until then prices fall back to the credits in /v1/models and
       // unknown stock fails open as healthy.
@@ -304,11 +363,14 @@ export const GriphubPlugin = define({
         Effect.orElseSucceed(() => undefined),
       )
       if (!fetched) return undefined
-      return { key: catalogKey(connection, apiKey), baseURL: `${cloud}/v1`, models: fetched.models }
+      const value = { key: catalogKey(connection, apiKey), baseURL: `${cloud}/v1`, models: fetched.models }
+      discovered.value = value
+      // Mirror the cold catalog without waiting for the write.
+      yield* publishSoon()
+      return value
     })
     discovered.value = initial
-    // Mirror the cold catalog at once; the refresh and each usage read replace the account fields later.
-    yield* publish()
+    yield* refreshSnapshot().pipe(Effect.forkScoped({ startImmediately: true }))
 
     // ProviderRefresh's own warm-up returns the seed above; its interval refresh then reads fresh prices and stock.
     const skipWarmup = { pending: true }
@@ -324,8 +386,17 @@ export const GriphubPlugin = define({
       const { apiKey } = yield* active()
       if (!apiKey) {
         discovered.value = undefined
+        resetUsage()
+        yield* removeSnapshot()
         return { connection, value: undefined, poll: false }
       }
+      const keyHash = SharedCache.fingerprint(apiKey)
+      if (usage.keyHash !== undefined && usage.keyHash !== keyHash) {
+        resetUsage()
+        yield* removeSnapshot()
+      }
+      // Bind the snapshot to this key even before its usage arrives, so a failed balance read never blocks a write.
+      usage.keyHash = keyHash
       const key = catalogKey(connection, apiKey)
       const previous = current?.key === key ? current : undefined
       const loaded = yield* cache
@@ -333,10 +404,17 @@ export const GriphubPlugin = define({
         .pipe(Effect.orElseSucceed(() => undefined))
       const models = loaded?.models ?? previous?.models
       if (!models) return { connection, value: previous, poll: true }
-      if (loaded?.usage) usage.value = loaded.usage
+      // A usage value served from the shared cache can be minutes old: it may display, but only a reading from the
+      // last 30 seconds counts as live for the gate.
+      if (loaded?.usage && loaded.usageAt !== undefined) {
+        usage.value = loaded.usage
+        usage.keyHash = keyHash
+        usage.at = loaded.usageAt
+        usage.live = (yield* Clock.currentTimeMillis) - loaded.usageAt < 30_000
+      }
       const value = { key, baseURL: `${cloud}/v1`, models }
       discovered.value = value
-      yield* publish()
+      yield* publishSoon()
       return { connection, value, poll: true }
     })
 
@@ -440,6 +518,7 @@ function fetchModels(
       ],
       { concurrency: "unbounded" },
     )
+    const usageAt = portal ? yield* Clock.currentTimeMillis : undefined
     const health = new Map(
       status.models.flatMap((raw) => {
         const item = Option.getOrUndefined(decodeStatus(raw))
@@ -488,6 +567,7 @@ function fetchModels(
       usage: portal
         ? usageFrom(portal)
         : undefined,
+      usageAt,
     }
   })
 }

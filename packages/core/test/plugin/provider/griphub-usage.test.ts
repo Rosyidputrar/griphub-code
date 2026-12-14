@@ -4,10 +4,12 @@ import { Effect, FileSystem } from "effect"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { GriphubUsage } from "@opencode/core/plugin/provider/griphub-usage"
+import { SharedCache } from "@opencode/core/shared-cache"
 import { tmpdirScoped } from "../../fixture/tmpdir"
 import { it } from "../../lib/effect"
 
 const usage = { balance: 47.95, discountRate: 0, creditExpiresAt: "2027-01-10T17:42:32.930Z" }
+const keyHash = SharedCache.fingerprint("sk-live-123")
 
 const models = [
   { id: "glm-5.4", healthy: true, creditsPerMillion: 4, floorCredits: 0.1 },
@@ -18,9 +20,10 @@ describe("griphub usage snapshot", () => {
   it.effect("serializes the catalog and account state", () =>
     Effect.sync(() => {
       expect(
-        GriphubUsage.snapshot({ now: Date.parse("2026-12-14T03:00:00.000Z"), usage, models }),
+        GriphubUsage.snapshot({ now: Date.parse("2026-12-14T03:00:00.000Z"), keyHash, usage, models }),
       ).toEqual({
         updatedAt: "2026-12-14T03:00:00.000Z",
+        keyHash,
         balance: 47.95,
         discountRate: 0,
         creditExpiresAt: "2027-01-10T17:42:32.930Z",
@@ -32,12 +35,14 @@ describe("griphub usage snapshot", () => {
     }),
   )
 
-  it.effect("keeps credentials out of the file even when the caller carries them", () =>
+  it.effect("keeps the API key out of the snapshot even when the caller carries it", () =>
     Effect.sync(() => {
       const leaked = { ...usage, apiKey: "sk-live-123", key: "sk-other-456" } as GriphubUsage.Usage
-      const text = JSON.stringify(GriphubUsage.snapshot({ now: Date.now(), usage: leaked, models }))
+      const snapshot = GriphubUsage.snapshot({ now: Date.now(), keyHash, usage: leaked, models })
+      const text = JSON.stringify(snapshot)
       expect(text).not.toContain("sk-")
       expect(text).not.toContain("apiKey")
+      expect(snapshot.keyHash).toBe(keyHash)
     }),
   )
 
@@ -46,7 +51,12 @@ describe("griphub usage snapshot", () => {
       const files = yield* FileSystem.FileSystem
       const root = (yield* tmpdirScoped("griphub-usage-")).path
       const directory = path.join(root, "griphub")
-      const snapshot = GriphubUsage.snapshot({ now: Date.parse("2026-12-14T03:00:00.000Z"), usage, models })
+      const snapshot = GriphubUsage.snapshot({
+        now: Date.parse("2026-12-14T03:00:00.000Z"),
+        keyHash,
+        usage,
+        models,
+      })
 
       yield* GriphubUsage.write(files, { directory, snapshot })
 
@@ -55,7 +65,39 @@ describe("griphub usage snapshot", () => {
       expect(JSON.parse(text)).toEqual(snapshot)
       const info = yield* Effect.promise(() => fs.stat(target))
       expect(info.mode & 0o777).toBe(0o600)
-      expect(yield* GriphubUsage.restore(files, directory)).toEqual(usage)
+      expect(yield* GriphubUsage.restore(files, directory, keyHash)).toEqual(usage)
     }).pipe(Effect.provide(NodeFileSystem.layer)),
+  )
+
+  it.effect("deletes a snapshot written for another key", () =>
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem
+      const root = (yield* tmpdirScoped("griphub-usage-")).path
+      const directory = path.join(root, "griphub")
+      const target = path.join(directory, "usage.json")
+      yield* GriphubUsage.write(files, {
+        directory,
+        snapshot: GriphubUsage.snapshot({ now: Date.now(), keyHash, usage, models }),
+      })
+
+      expect(yield* GriphubUsage.restore(files, directory, "0000000000000000")).toBeUndefined()
+      expect(yield* Effect.promise(() => Bun.file(target).exists())).toBe(false)
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  )
+
+  it.effect("allows a request when a restored balance could not be refreshed", () =>
+    Effect.sync(() => {
+      // A failed read demotes a restored 0.1 balance to non-live, so the gate fails open.
+      const restored = { balance: 0.1, discountRate: 0, creditExpiresAt: null }
+      expect(GriphubUsage.blocks(GriphubUsage.failed(restored))).toBe(false)
+    }),
+  )
+
+  it.effect("blocks a request on a live balance below the minimum", () =>
+    Effect.sync(() => {
+      expect(GriphubUsage.blocks({ balance: 0.1, live: true })).toBe(true)
+      expect(GriphubUsage.blocks({ balance: 0.5, live: true })).toBe(false)
+      expect(GriphubUsage.blocks({ balance: null, live: true })).toBe(false)
+    }),
   )
 })

@@ -2,6 +2,7 @@ export * as GriphubUsage from "./griphub-usage.js"
 
 import path from "path"
 import { Effect, FileSystem, Option, Schema } from "effect"
+import { GriphubBudget } from "./griphub-budget.js"
 
 /** The account usage the portal reports, reduced to what the local snapshot carries. */
 export type Usage = {
@@ -9,6 +10,18 @@ export type Usage = {
   readonly discountRate: number | null
   readonly creditExpiresAt: string | null
 }
+
+/** One balance reading: `live` is true only when the portal answered in this process. */
+export type Reading = {
+  readonly balance: number | null | undefined
+  readonly live: boolean
+}
+
+/** Refuse a request only on a portal reading; a restored or failed read must fail open. */
+export const blocks = (reading: Reading) => reading.live && !GriphubBudget.allows(reading.balance)
+
+/** The reading a failed or skipped portal call leaves behind: its value may display, but it can never gate. */
+export const failed = (current: Usage | undefined): Reading => ({ balance: current?.balance, live: false })
 
 /** The catalog fields the snapshot keeps. Unknown prices stay null so the file shape is stable. */
 export type CatalogModel = {
@@ -28,6 +41,8 @@ export type Model = {
 /** The bridge the TUI reads: balances and model health, never credentials. */
 export type Snapshot = {
   readonly updatedAt: string
+  /** A fingerprint of the API key that produced this account state. */
+  readonly keyHash: string
   readonly balance: number | null
   readonly discountRate: number | null
   readonly creditExpiresAt: string | null
@@ -39,6 +54,7 @@ const encoder = new TextEncoder()
 
 // Only the account fields are read back: a previous file may be older than the current catalog.
 const Stored = Schema.Struct({
+  keyHash: Schema.optional(Schema.NullOr(Schema.String)),
   balance: Schema.optional(Schema.NullOr(Schema.Number)),
   discountRate: Schema.optional(Schema.NullOr(Schema.Number)),
   creditExpiresAt: Schema.optional(Schema.NullOr(Schema.String)),
@@ -48,10 +64,12 @@ const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(Stored))
 /** The local snapshot for one catalog and account state. */
 export const snapshot = (input: {
   readonly now: number
+  readonly keyHash: string
   readonly usage: Usage
   readonly models: readonly CatalogModel[]
 }): Snapshot => ({
   updatedAt: new Date(input.now).toISOString(),
+  keyHash: input.keyHash,
   balance: input.usage.balance,
   discountRate: input.usage.discountRate,
   creditExpiresAt: input.usage.creditExpiresAt,
@@ -68,8 +86,12 @@ type Files = Pick<
   "makeDirectory" | "open" | "chmod" | "rename" | "remove" | "readFileString"
 >
 
+/** Deletes the snapshot; logout and key switches must not leave another account's balance behind. */
+export const remove = (fs: Files, directory: string) =>
+  fs.remove(path.join(directory, FILE), { force: true }).pipe(Effect.ignore)
+
 /** The account fields a previous run left, so a restart keeps showing the balance until the next read lands. */
-export const restore = (fs: Files, directory: string) =>
+export const restore = (fs: Files, directory: string, keyHash: string) =>
   Effect.gen(function* () {
     const text = yield* fs
       .readFileString(path.join(directory, FILE))
@@ -77,6 +99,11 @@ export const restore = (fs: Files, directory: string) =>
     if (text === undefined) return undefined
     const stored = Option.getOrUndefined(decodeStored(text))
     if (!stored) return undefined
+    // Another account's balance must never outlive a key change, even before the next portal read.
+    if (stored.keyHash !== keyHash) {
+      yield* remove(fs, directory)
+      return undefined
+    }
     return {
       balance: stored.balance ?? null,
       discountRate: stored.discountRate ?? null,
