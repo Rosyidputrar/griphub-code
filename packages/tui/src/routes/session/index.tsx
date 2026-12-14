@@ -3854,7 +3854,7 @@ function ApplyPatch(props: ToolProps) {
             {(file) => (
               <BlockTool
                 path={{
-                  label: file.type === "add" ? "# Created" : file.type === "delete" ? "# Deleted" : "← Patched",
+                  label: file.type === "add" ? "# Dibuat" : file.type === "delete" ? "# Dihapus" : "← Ditambal",
                   value: pathFormatter.format(file.resource),
                 }}
                 part={props.part}
@@ -4050,7 +4050,7 @@ function PatchedFiles(props: { files: ReturnType<typeof parseScriptChanges>; par
         {(file) => (
           <BlockTool
             path={{
-              label: file().type === "add" ? "# Created" : file().type === "delete" ? "# Deleted" : "← Patched",
+              label: file().type === "add" ? "# Dibuat" : file().type === "delete" ? "# Dihapus" : "← Ditambal",
               value: pathFormatter.format(file().relativePath),
             }}
             part={props.part}

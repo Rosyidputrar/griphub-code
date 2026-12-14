@@ -70,7 +70,7 @@ export function DialogSkill(props: DialogSkillProps) {
           <Match when={showError()}>
             <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
               <text fg={theme.text.feedback.error.base} attributes={TextAttributes.BOLD}>
-                Could not load skills
+                Gagal memuat skill
               </text>
               <text fg={theme.text.muted}>{errorMessage(loadError())}</text>
               <text fg={theme.text.muted}>Tutup dan buka lagi Skill untuk mencoba.</text>
