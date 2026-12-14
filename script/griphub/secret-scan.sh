@@ -3,13 +3,17 @@
 #
 # Usage:
 #   bash script/griphub/secret-scan.sh            # scan tracked files from repo root
+#   bash script/griphub/secret-scan.sh --history  # scan GripHub commits since the fork point
 #   bash script/griphub/secret-scan.sh <dir>      # scan a directory recursively (for tests)
 #
 # Exit codes: 0 clean, 1 findings, 2 usage error.
 set -eu
 
+# Last upstream commit at the GripHub fork; history mode never scans before it.
+fork_base=e623b99c11
+
 usage() {
-  echo "usage: $0 [directory]" >&2
+  echo "usage: $0 [--history | directory]" >&2
   exit 2
 }
 
@@ -47,17 +51,33 @@ report() {
   label=$5
   allowed=$6
 
-  token=$(printf '%s\n' "$content" | grep -o -E -m 1 -e "$pattern" || true)
-  if [ -z "$token" ]; then
+  tokens=$(printf '%s\n' "$content" | grep -o -E -e "$pattern" || true)
+  if [ -z "$tokens" ]; then
     printf '%s:%s: %s\n' "$path" "$lineno" "$label"
     findings=1
     return 0
   fi
-  if [ -n "$allowed" ] && [ "$token" = "$allowed" ]; then
+
+  while IFS= read -r token; do
+    [ -n "$token" ] || continue
+    is_allowed=0
+    if [ -n "$allowed" ]; then
+      # Allowlisted values are space-separated; matched secrets never contain spaces.
+      for candidate in $allowed; do
+        if [ "$token" = "$candidate" ]; then
+          is_allowed=1
+        fi
+      done
+    fi
+    if [ "$is_allowed" -eq 1 ]; then
+      continue
+    fi
+    printf '%s:%s: %s %s\n' "$path" "$lineno" "$label" "$(mask "$token")"
+    findings=1
     return 0
-  fi
-  printf '%s:%s: %s %s\n' "$path" "$lineno" "$label" "$(mask "$token")"
-  findings=1
+  done <<EOF
+$tokens
+EOF
 }
 
 scan_pattern() {
@@ -101,11 +121,89 @@ $files
 EOF
 }
 
+# Keep every pattern in one place so working-tree and history scans stay in sync.
+scan_all_patterns() {
+  scan=$1
+  # GripHub/OpenAI style API keys. The fake upstream fixture and the historical
+  # documentation example are allowlisted.
+  "$scan" 'sk-[A-Za-z0-9]{20,}' 'api-key' 'sk-123456789012345678901234 sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'
+  # GripHub product API keys. Placeholder values from docs/tests are allowlisted.
+  "$scan" 'ghr_[A-Za-z0-9]{12,}' 'griphub-key' 'ghr_ABCDEFGHIJKLMNOP'
+  # Anthropic API keys.
+  "$scan" 'sk-ant-[A-Za-z0-9-]{20,}' 'anthropic-key' ''
+  # GitHub fine-grained and classic tokens.
+  "$scan" 'github_pat_[A-Za-z0-9_]{20,}' 'github-token' ''
+  "$scan" 'ghp_[A-Za-z0-9]{30,}' 'github-token' ''
+  # AWS access key IDs. AWS documentation example key is allowlisted.
+  "$scan" 'AKIA[0-9A-Z]{16}' 'aws-access-key' 'AKIAIOSFODNN7EXAMPLE'
+  # PEM private key headers.
+  "$scan" '-----BEGIN (RSA |OPENSSH |EC |PGP )?PRIVATE KEY-----' 'private-key' ''
+}
+
+scan_history_pattern() {
+  pattern=$1
+  label=$2
+  allowed=${3:-}
+
+  for commit in $history_commits; do
+    # Only inspect files changed by the commit: the range is GripHub-only, so no
+    # secret can be introduced by an untouched upstream file.
+    matches=$(git diff-tree -z --no-commit-id --name-only -r --diff-filter=d "$commit" |
+      xargs -0 -r git grep -nI -E -e "$pattern" "$commit" -- || true)
+    [ -n "$matches" ] || continue
+    short=$(git rev-parse --short "$commit")
+
+    while IFS= read -r entry; do
+      [ -n "$entry" ] || continue
+      rest=${entry#*:}
+      path=${rest%%:*}
+      rest=${rest#*:}
+      lineno=${rest%%:*}
+      content=${rest#*:}
+
+      key="$path:$lineno:$content"
+      if grep -Fqx -- "$key" "$seen"; then
+        continue
+      fi
+      printf '%s\n' "$key" >>"$seen"
+
+      report "$short:$path" "$lineno" "$content" "$pattern" "$label" "$allowed"
+    done <<EOF
+$matches
+EOF
+  done
+}
+
+# Scan every GripHub commit since the fork point. A finding is reported once,
+# at the earliest commit where it appears, as <short-hash>:<file>:<line>.
+scan_history() {
+  if ! git rev-parse --verify --quiet "$fork_base^{commit}" >/dev/null; then
+    echo "secret-scan: fork base not found: $fork_base (is this a shallow clone?)" >&2
+    exit 2
+  fi
+
+  seen=$(mktemp) || {
+    echo "secret-scan: cannot create temporary file" >&2
+    exit 2
+  }
+  trap 'rm -f "$seen"' EXIT HUP INT TERM
+
+  history_commits=$(git rev-list --reverse "$fork_base"..HEAD)
+  scan_all_patterns scan_history_pattern
+}
+
 if [ "$#" -gt 1 ]; then
   usage
 fi
 
-if [ "$#" -eq 1 ]; then
+if [ "$#" -eq 1 ] && [ "$1" = --history ]; then
+  mode=history
+  repo=$(git rev-parse --show-toplevel 2>/dev/null) || {
+    echo "secret-scan: not inside a git repository" >&2
+    exit 2
+  }
+  cd "$repo"
+elif [ "$#" -eq 1 ]; then
   if [ ! -d "$1" ]; then
     echo "secret-scan: not a directory: $1" >&2
     exit 2
@@ -121,17 +219,12 @@ else
   cd "$repo"
 fi
 
-# GripHub/OpenAI style API keys. The fake upstream fixture is allowlisted.
-scan_pattern 'sk-[A-Za-z0-9]{20,}' 'api-key' 'sk-123456789012345678901234'
-# GitHub fine-grained and classic tokens.
-scan_pattern 'github_pat_[A-Za-z0-9_]{20,}' 'github-token' ''
-scan_pattern 'ghp_[A-Za-z0-9]{30,}' 'github-token' ''
-# AWS access key IDs. AWS documentation example key is allowlisted.
-scan_pattern 'AKIA[0-9A-Z]{16}' 'aws-access-key' 'AKIAIOSFODNN7EXAMPLE'
-# PEM private key headers.
-scan_pattern '-----BEGIN (RSA |OPENSSH |EC |PGP )?PRIVATE KEY-----' 'private-key' ''
-
-scan_env_files
+if [ "$mode" = history ]; then
+  scan_history
+else
+  scan_all_patterns scan_pattern
+  scan_env_files
+fi
 
 if [ "$findings" -ne 0 ]; then
   echo "secret-scan: potential secrets found" >&2

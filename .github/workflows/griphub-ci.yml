@@ -23,7 +23,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          # Full history so `secret-scan.sh --history` can reach the fork base.
+          fetch-depth: 0
 
       - name: Setup Bun 1.4.4
         uses: oven-sh/setup-bun@v2
@@ -38,6 +39,9 @@ jobs:
 
       - name: Secret scan
         run: bash script/griphub/secret-scan.sh
+
+      - name: Secret scan (history)
+        run: bash script/griphub/secret-scan.sh --history
 
       - name: Test GripHub provider budget and chain (core)
         working-directory: packages/core
