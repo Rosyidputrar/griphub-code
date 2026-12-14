@@ -35,7 +35,7 @@ defaults:
 
 jobs:
   verify:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
       run:
@@ -84,7 +84,7 @@ jobs:
       inputs.publish == true &&
       github.repository == 'anomalyco/opencode' &&
       github.ref == 'refs/heads/dev'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release
     permissions:

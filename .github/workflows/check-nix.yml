@@ -18,7 +18,7 @@ permissions:
 jobs:
   nix-eval:
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       build_desktop: ${{ steps.scope.outputs.build_desktop }}
@@ -105,7 +105,7 @@ jobs:
   nix-build-desktop:
     needs: nix-eval
     if: ${{ !github.event.pull_request.draft && (needs.nix-eval.outputs.build_desktop == 'true' || github.event_name == 'workflow_dispatch') }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Checkout repository

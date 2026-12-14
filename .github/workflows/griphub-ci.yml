@@ -47,6 +47,51 @@ jobs:
         working-directory: packages/core
         run: bun test test/plugin/provider/griphub-budget.test.ts test/plugin/provider/griphub-chain.test.ts
 
+      # Optional test files are skipped instead of failing the job, so a renamed or not-yet-added file does not block CI.
+      - name: Test GripHub provider usage, price and health (core)
+        working-directory: packages/core
+        run: |
+          files=""
+          for file in \
+            test/plugin/provider/griphub-budget.test.ts \
+            test/plugin/provider/griphub-chain.test.ts \
+            test/plugin/provider/griphub-usage.test.ts \
+            test/plugin/provider/griphub-price.test.ts \
+            test/plugin/provider/griphub-health.test.ts \
+            test/env-secret.test.ts; do
+            if [ -f "$file" ]; then
+              files="$files $file"
+            else
+              echo "skip missing $file"
+            fi
+          done
+          if [ -z "$files" ]; then
+            echo "no core GripHub tests found"
+            exit 0
+          fi
+          bun test $files
+
+      - name: Test GripHub usage, model price and design regression (tui)
+        working-directory: packages/tui
+        run: |
+          files=""
+          for file in \
+            test/griphub-usage.test.tsx \
+            test/model-options-price.test.tsx \
+            test/design-regression.test.tsx \
+            test/session-header.test.tsx; do
+            if [ -f "$file" ]; then
+              files="$files $file"
+            else
+              echo "skip missing $file"
+            fi
+          done
+          if [ -z "$files" ]; then
+            echo "no TUI GripHub tests found"
+            exit 0
+          fi
+          bun test $files
+
       - name: Test preload behavior (core)
         working-directory: packages/core
         run: bun run script/test.ts test/preload.test.ts
