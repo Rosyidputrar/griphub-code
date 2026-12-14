@@ -2029,7 +2029,7 @@ test("free usage limit offers OpenCode Go once per 24h, transitions Subscribe to
   const frame = setup.captureCharFrame()
   expect(frame).toContain("You've used today's free messages. They reset at")
   expect(frame).toContain("Upgrade to OpenCode Go → /connect · Switch model → /models")
-  expect(frame).not.toContain("Error:")
+  expect(frame).not.toContain("✗")
   expect(frame).not.toContain("Session failed")
   // The delivered prompt (not the queued one) shows once in the transcript and once more back in the composer.
   await setup.waitForFrame((frame) => frame.split("Refactor the parser").length === 3)
@@ -2740,7 +2740,7 @@ test("Go usage limit restores the prompt and explains the limit with its reset t
   // The notice wraps at this width, so only its start stays on one line.
   expect(frame).toContain("Switch to a free model")
   expect(frame).toContain("ctrl+x m to continue")
-  expect(frame).not.toContain("Error:")
+  expect(frame).not.toContain("✗")
   expect(frame).not.toContain("Free limit reached")
   // Console offered no step to this member, so the notice names who can take it instead of linking one.
   expect(frame).not.toContain("https://")
@@ -2865,7 +2865,7 @@ test("a Go usage limit on Go links Use balance and Go Plus from the gateway's me
   // A blank line keeps each step's label with its own link.
   const rows = frame.split("\n").map((row) => row.trim())
   expect(rows[rows.findIndex((row) => row.includes("Upgrade to Go Plus:")) - 1]).toBe("┃")
-  expect(frame).not.toContain("Error:")
+  expect(frame).not.toContain("✗")
 })
 
 test.each(["go", "go-teams"])(
@@ -2905,7 +2905,7 @@ test("an empty balance behind Use balance links Add balance", async () => {
   expect(frame).toContain("OpenCode Go limit used up")
   expect(frame).toContain("Your balance has run out.")
   expect(frame).toContain(billing)
-  expect(frame).not.toContain("Error:")
+  expect(frame).not.toContain("✗")
 })
 
 test("another provider's 402 never reads as Go's empty balance", async () => {
@@ -2915,7 +2915,7 @@ test("another provider's 402 never reads as Go's empty balance", async () => {
       source: "go_balance",
       action: { kind: "add_balance", url: "https://opencode.ai/console/wrk_go/billing?credits=1" },
     }),
-    { until: "Error:", providerID: "acme" },
+    { until: "✗ ", providerID: "acme" },
   )
   expect(frame).not.toContain("OpenCode Go limit used up")
   expect(frame).not.toContain("Add balance:")
@@ -2933,7 +2933,7 @@ test("an ended Go subscription offers to renew instead of an error", async () =>
   expect(frame).toContain("OpenCode Go has ended")
   expect(frame).toContain("Your sessions and settings are unchanged.")
   expect(frame).toContain(`${goPage}?comeback=1`)
-  expect(frame).not.toContain("Error:")
+  expect(frame).not.toContain("✗")
 })
 
 test("an ended Go Teams subscription names Go Teams for its owner", async () => {
@@ -2970,9 +2970,9 @@ test("an ended Go subscription without a step, as a Go Teams member or service k
       ...goEnded,
       body: { error: goEnded.body.error, metadata: { workspace: "wrk_go", reason: "ended", product: "go-teams" } },
     },
-    { until: "Error:" },
+    { until: "✗ " },
   )
-  expect(frame).toContain("Error: An active OpenCode Go subscription")
+  expect(frame).toContain("✗ An active OpenCode Go subscription")
   expect(frame).not.toContain("Renew Go")
 })
 
@@ -3177,7 +3177,7 @@ test.each([100])(
     await setup.waitForFrame((frame) => frame.includes("Retrying in 1s"))
     expect(setup.captureCharFrame()).toContain("attempt 2")
     expect(setup.captureCharFrame()).toContain("Provider unavailable")
-    expect(setup.captureCharFrame()).not.toContain("Error:")
+    expect(setup.captureCharFrame()).not.toContain("✗")
     await setup.waitForFrame((frame) => frame.includes("Retry due"), { maxPasses: 200 })
     expect(setup.captureCharFrame()).not.toContain("in 0s")
 

@@ -316,7 +316,7 @@ export function InlineToolRow(props: {
                 fg={props.failed ? props.errorColor : (props.iconColor ?? props.color)}
                 attributes={props.denied ? TextAttributes.STRIKETHROUGH : undefined}
               >
-                {props.icon}
+                {props.failed ? "✗" : props.icon}
               </text>
               <Show
                 when={props.status}
