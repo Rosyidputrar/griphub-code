@@ -9,6 +9,7 @@
 #   GRIPHUB_INSTALL_DIR  direktori tujuan (default: $HOME/.local/bin)
 #   GRIPHUB_BASE_URL     basis URL rilis (default: GitHub releases griphub-code)
 #   GRIPHUB_LIB_DIR      opsional: salin file pendukung (mis. LICENSE) ke sini
+#   GRIPHUB_UNINSTALL    1 = lepas binary GripHub dari direktori tujuan
 #
 # Tidak perlu root. Installer tidak pernah memanggil sudo.
 
@@ -29,16 +30,57 @@ die() {
   exit 1
 }
 
+# Jalankan binary dari direktori tujuannya agar binary yang bergantung pada
+# lokasi/nama pemanggilan tidak lolos smoke test karena path sementara.
+smoke_test() {
+  ( cd "$INSTALL_DIR" && "$1" --version ) >/dev/null 2>&1
+}
+
+is_griphub_binary() {
+  _path=$1
+  [ -f "$_path" ] && [ -x "$_path" ] || return 1
+  _output=$("$_path" --version 2>/dev/null) || return 1
+  case "$_output" in
+    *[Gg][Rr][Ii][Pp][Hh][Uu][Bb]*) return 0 ;;
+  esac
+  return 1
+}
+
+uninstall() {
+  TARGET="$INSTALL_DIR/griphub"
+  if [ -e "$TARGET" ]; then
+    is_griphub_binary "$TARGET" || die "$TARGET bukan binary GripHub yang dikenali; tidak dihapus."
+    rm -f "$TARGET" || die "Gagal menghapus $TARGET"
+    say "GripHub dihapus: $TARGET"
+  else
+    say "Tidak ada binary GripHub di $TARGET."
+  fi
+
+  case ":${PATH:-}:" in
+    *":$INSTALL_DIR:"*)
+      say ""
+      say "$INSTALL_DIR masih ada di PATH. Hapus entri itu dari ~/.profile, ~/.bashrc, atau ~/.zshrc."
+      ;;
+    *)
+      say ""
+      say "$INSTALL_DIR tidak ada di PATH; tidak ada entri PATH yang perlu dihapus."
+      ;;
+  esac
+  say "File lain tidak diubah."
+  exit 0
+}
+
 usage() {
   cat <<'EOF'
 Installer GripHub
 
 Penggunaan:
-  install.sh [--version <versi>] [-h|--help]
+  install.sh [--version <versi>] [--uninstall] [-h|--help]
 
 Opsi:
   --version <versi>  Pasang versi tertentu, mis. 0.1.0 atau v0.1.0.
                      Tanpa opsi ini, rilis terbaru (latest) dipakai.
+  --uninstall        Hapus binary GripHub dari direktori tujuan.
   -h, --help         Tampilkan bantuan ini.
 
 Variabel lingkungan:
@@ -46,18 +88,24 @@ Variabel lingkungan:
   GRIPHUB_INSTALL_DIR  Direktori tujuan binary (default: $HOME/.local/bin).
   GRIPHUB_BASE_URL     Basis URL rilis.
   GRIPHUB_LIB_DIR      Opsional; direktori untuk file pendukung dari arsip.
+  GRIPHUB_UNINSTALL    Set 1 untuk lepas pasang (sama seperti --uninstall).
 
 Contoh:
   curl -fsSL .../install.sh | sh
   curl -fsSL .../install.sh | sh -s -- --version 0.1.0
   GRIPHUB_INSTALL_DIR="$HOME/bin" sh install.sh
+  sh install.sh --uninstall
 EOF
 }
 
-INSTALL_DIR="${GRIPHUB_INSTALL_DIR:-${HOME:-}/.local/bin}"
+INSTALL_DIR="${GRIPHUB_INSTALL_DIR:-}"
 BASE_URL="${GRIPHUB_BASE_URL:-$DEFAULT_BASE_URL}"
 VERSION="${GRIPHUB_VERSION:-}"
 LIB_DIR="${GRIPHUB_LIB_DIR:-}"
+UNINSTALL=0
+if [ "${GRIPHUB_UNINSTALL:-}" = 1 ]; then
+  UNINSTALL=1
+fi
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -68,6 +116,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --version=*)
       VERSION="${1#--version=}"
+      shift
+      ;;
+    --uninstall)
+      UNINSTALL=1
       shift
       ;;
     -h|--help)
@@ -82,8 +134,31 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+if [ -z "$INSTALL_DIR" ]; then
+  HOME_DIR="${HOME:-}"
+  [ -n "$HOME_DIR" ] || die "HOME kosong. Set GRIPHUB_INSTALL_DIR secara eksplisit, mis. GRIPHUB_INSTALL_DIR=\"\$PWD/bin\"."
+  [ "$HOME_DIR" != "/" ] || die "HOME tidak valid (/). Set GRIPHUB_INSTALL_DIR secara eksplisit, mis. GRIPHUB_INSTALL_DIR=\"\$PWD/bin\"."
+  INSTALL_DIR="$HOME_DIR/.local/bin"
+fi
+
 [ -n "$INSTALL_DIR" ] || die "GRIPHUB_INSTALL_DIR tidak boleh kosong"
 BASE_URL="${BASE_URL%/}"
+
+# Versi harus semver tanpa awalan "v"; menolak spasi, slash, dan "..".
+if [ -n "$VERSION" ]; then
+  VERSION="${VERSION#v}"
+  case "$VERSION" in
+    *..*) die "Versi tidak valid: '$VERSION'. Gunakan format X.Y.Z, mis. 0.1.0." ;;
+    *[!0-9A-Za-z.+-]*) die "Versi tidak valid: '$VERSION'. Gunakan format X.Y.Z, mis. 0.1.0." ;;
+  esac
+  if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'; then
+    die "Versi tidak valid: '$VERSION'. Gunakan format X.Y.Z, mis. 0.1.0."
+  fi
+fi
+
+if [ "$UNINSTALL" -eq 1 ]; then
+  uninstall
+fi
 
 # Deteksi platform.
 OS_NAME=$(uname -s 2>/dev/null || true)
@@ -109,7 +184,6 @@ case "$OS-$ARCH" in
 esac
 
 if [ -n "$VERSION" ]; then
-  VERSION="${VERSION#v}"
   RELEASE_URL="$BASE_URL/download/v$VERSION"
 else
   RELEASE_URL="$BASE_URL/latest/download"
@@ -141,7 +215,7 @@ download() {
   if [ "$DOWNLOADER" = curl ]; then
     curl -fsSL --retry 3 --connect-timeout 15 -o "$_out" "$_url"
   else
-    wget -q -O "$_out" "$_url"
+    wget -q --timeout=30 --tries=3 -O "$_out" "$_url"
   fi
 }
 
@@ -159,6 +233,34 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Tolak arsip yang bisa menulis di luar direktori ekstraksi atau berisi
+# symlink/device. Hanya file dan direktori biasa yang diterima.
+validate_archive() {
+  _archive=$1
+  tar -tzf "$_archive" >"$TMP_DIR/entries" 2>/dev/null || {
+    err "Gagal membaca daftar isi arsip."
+    return 1
+  }
+  while IFS= read -r _entry; do
+    case "$_entry" in
+      /*)
+        err "Arsip berisi path absolut: $_entry"
+        return 1
+        ;;
+      ..|../*|*/..|*/../*)
+        err "Arsip berisi path tidak aman: $_entry"
+        return 1
+        ;;
+    esac
+  done <"$TMP_DIR/entries"
+
+  if ! tar -tvzf "$_archive" 2>/dev/null | awk 'NF && $1 !~ /^[-d]/ { exit 1 }'; then
+    err "Arsip berisi symlink/device atau tipe entri yang tidak didukung."
+    return 1
+  fi
+  return 0
+}
+
 say "Mengunduh $ASSET dari $RELEASE_URL ..."
 download "$ARCHIVE_URL" "$TMP_DIR/$ASSET" || die "Gagal mengunduh $ARCHIVE_URL"
 download "$SUMS_URL" "$TMP_DIR/SHA256SUMS" || die "Gagal mengunduh $SUMS_URL"
@@ -170,21 +272,56 @@ ACTUAL=$(sha256_of "$TMP_DIR/$ASSET")
 say "Checksum OK."
 
 mkdir -p "$TMP_DIR/extract"
+validate_archive "$TMP_DIR/$ASSET" || die "Arsip $ASSET ditolak: entri tidak aman atau tipe tidak didukung."
 tar -xzf "$TMP_DIR/$ASSET" -C "$TMP_DIR/extract" || die "Gagal mengekstrak arsip."
 BIN="$TMP_DIR/extract/griphub"
 [ -f "$BIN" ] || die "Arsip tidak berisi executable griphub."
 
 mkdir -p "$INSTALL_DIR" || die "Tidak bisa membuat direktori $INSTALL_DIR"
+INSTALL_DIR=$(CDPATH= cd "$INSTALL_DIR" && pwd) || die "Tidak bisa mengakses direktori $INSTALL_DIR"
 TARGET="$INSTALL_DIR/griphub"
 NEW="$TARGET.new"
+BACKUP="$TARGET.bak"
 
 cp "$BIN" "$NEW" || die "Gagal menyalin binary ke $NEW"
 chmod 0755 "$NEW" || die "Gagal mengatur mode executable pada $NEW"
-mv -f "$NEW" "$TARGET" || die "Gagal memasang binary ke $TARGET"
 
-if ! "$TARGET" --version >/dev/null 2>&1; then
+if ! smoke_test "$NEW"; then
+  rm -f "$NEW"
+  die "Smoke test binary baru gagal: $NEW --version tidak berhasil. Binary baru dihapus; binary lama tetap utuh (pemulihan tidak diperlukan)."
+fi
+
+HAD_TARGET=0
+if [ -e "$TARGET" ]; then
+  HAD_TARGET=1
+  rm -f "$BACKUP"
+  cp -p "$TARGET" "$BACKUP" || {
+    rm -f "$NEW"
+    die "Gagal membuat backup $BACKUP; $TARGET tidak diubah."
+  }
+fi
+
+if ! mv -f "$NEW" "$TARGET"; then
+  rm -f "$NEW"
+  if [ "$HAD_TARGET" -eq 1 ] && mv -f "$BACKUP" "$TARGET"; then
+    die "Gagal memasang binary baru; binary lama dipulihkan."
+  fi
+  die "Gagal memasang binary baru ke $TARGET."
+fi
+
+if ! smoke_test "$TARGET"; then
+  if [ "$HAD_TARGET" -eq 1 ]; then
+    if mv -f "$BACKUP" "$TARGET"; then
+      die "Smoke test target final gagal: $TARGET --version tidak berhasil. Binary lama dipulihkan."
+    fi
+    die "Smoke test target final gagal: $TARGET --version tidak berhasil. Pemulihan otomatis gagal; backup ada di $BACKUP."
+  fi
   rm -f "$TARGET"
-  die "Smoke test gagal: $TARGET --version tidak berhasil. Binary baru dihapus."
+  die "Smoke test target final gagal: $TARGET --version tidak berhasil. Binary baru dihapus; tidak ada binary lama."
+fi
+
+if [ "$HAD_TARGET" -eq 1 ]; then
+  rm -f "$BACKUP"
 fi
 
 if [ -n "$LIB_DIR" ]; then
