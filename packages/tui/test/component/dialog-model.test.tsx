@@ -53,7 +53,7 @@ test("lists models of a provider declared only in config", async () => {
   setup.dialog.replace(() => <DialogModel />)
   await setup.renderOnce()
   const frame = setup.captureCharFrame()
-  expect(frame).not.toContain("Free models")
+  expect(frame).not.toContain("Model gratis")
   expect(frame).toContain("Local Model")
 })
 
@@ -85,7 +85,7 @@ test("opens the free models list without a connection or a configured provider",
   })
   setup.dialog.replace(() => <DialogModel />)
   await setup.renderOnce()
-  expect(setup.captureCharFrame()).toContain("Free models")
+  expect(setup.captureCharFrame()).toContain("Model gratis")
 })
 
 test("checks the connection in the session location instead of the launch directory", async () => {
@@ -142,7 +142,7 @@ test("checks the connection in the session location instead of the launch direct
   setup.dialog.replace(() => <DialogModel />)
   await setup.renderOnce()
   const frame = setup.captureCharFrame()
-  expect(frame).not.toContain("Free models")
+  expect(frame).not.toContain("Model gratis")
   expect(frame).toContain("Paid Model")
 })
 
@@ -216,8 +216,8 @@ test.each([true, false])(
     })
     setup.dialog.replace(() => <DialogModel integrationID="litellm" />)
     await setup.renderOnce()
-    expect(setup.captureCharFrame()).toContain("Loading models…")
-    expect(setup.captureCharFrame()).not.toContain("No items available")
+    expect(setup.captureCharFrame()).toContain("Memuat model…")
+    expect(setup.captureCharFrame()).not.toContain("Tidak ada item")
 
     discovered.value = true
     setup.events.emit({ id: "evt_model", created: 0, type: "model.updated", data: {}, location: { directory } })
@@ -225,7 +225,7 @@ test.each([true, false])(
       await setup.renderOnce()
       return setup.captureCharFrame().includes("Proxy Model")
     })
-    expect(setup.captureCharFrame()).not.toContain("Loading models…")
+    expect(setup.captureCharFrame()).not.toContain("Memuat model…")
   },
 )
 
@@ -241,11 +241,11 @@ test("says the list is empty when the provider discovers no models in time", asy
   })
   setup.dialog.replace(() => <DialogModel integrationID="litellm" />)
   await setup.renderOnce()
-  expect(setup.captureCharFrame()).toContain("Loading models…")
+  expect(setup.captureCharFrame()).toContain("Memuat model…")
   clock.advance(10_000)
   await setup.renderOnce()
-  expect(setup.captureCharFrame()).not.toContain("Loading models…")
-  expect(setup.captureCharFrame()).toContain("No items available")
+  expect(setup.captureCharFrame()).not.toContain("Memuat model…")
+  expect(setup.captureCharFrame()).toContain("Tidak ada item")
 })
 
 const litellm = {

@@ -66,7 +66,7 @@ export interface DialogSelectProps<T> {
   sectionNavigation?: boolean
   /** Under the "new-designs" experiment, puts the search input in the header row in place of the title. */
   searchInTitle?: boolean
-  /** Placeholder for the search input while it replaces the title, e.g. "Search models". */
+  /** Placeholder for the search input while it replaces the title, e.g. "Cari model". */
   titlePlaceholder?: string
 }
 
@@ -694,7 +694,7 @@ export function DialogSelect<T>(props: DialogSelectProps<T>) {
           r.focus()
         }, 1)
       }}
-      placeholder={(searchInTitle() ? props.titlePlaceholder : undefined) ?? props.placeholder ?? "Search"}
+      placeholder={(searchInTitle() ? props.titlePlaceholder : undefined) ?? props.placeholder ?? "Cari"}
       placeholderColor={theme.text.muted}
     />
   )
@@ -764,14 +764,14 @@ export function DialogSelect<T>(props: DialogSelectProps<T>) {
               fallback={
                 props.emptyView ?? (
                   <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-                    <text fg={theme.text.muted}>No items available</text>
+                    <text fg={theme.text.muted}>Tidak ada item</text>
                   </box>
                 )
               }
             >
               {props.noMatchView ?? (
                 <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-                  <text fg={theme.text.muted}>No results found</text>
+                  <text fg={theme.text.muted}>Tidak ada hasil</text>
                 </box>
               )}
             </Show>

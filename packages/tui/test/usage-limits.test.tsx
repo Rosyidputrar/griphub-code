@@ -127,8 +127,8 @@ test("shows what the workspace's limits leave and why a refused turn stopped", a
     (frame) =>
       frame.includes("GPT 5.6 Sol usage limit reached") &&
       frame.includes("Switch model with") &&
-      /GPT 5\.6 Sol OpenCode +\$6 left/.test(frame) &&
-      frame.includes("Running low on GPT 5.6 Sol"),
+      /GPT 5\.6 Sol OpenCode +\$6 tersisa/.test(frame) &&
+      frame.includes("GPT 5.6 Sol hampir habis"),
   )
 
   await setup.mockInput.typeText("/usage")
@@ -137,25 +137,25 @@ test("shows what the workspace's limits leave and why a refused turn stopped", a
   await setup.waitForFrame(
     (frame) =>
       frame.includes("Workspace: Acme") &&
-      /Claude Opus 5 +\$6 left/.test(frame) &&
-      !/GPT 5\.6 Sol +\$6 left/.test(frame),
+      /Claude Opus 5 +\$6 tersisa/.test(frame) &&
+      !/GPT 5\.6 Sol +\$6 tersisa/.test(frame),
   )
 
   setup.mockInput.pressEnter()
   await setup.waitForFrame(
     (frame) =>
-      frame.includes("Usage › Claude Opus 5") &&
-      frame.includes("$6 remaining") &&
-      frame.includes("$44 used of $50") &&
+      frame.includes("Pemakaian › Claude Opus 5") &&
+      frame.includes("$6 tersisa") &&
+      frame.includes("$44 terpakai dari $50") &&
       frame.includes("Only you · GPT 5.6 Sol, Claude Opus 5"),
   )
 
   // The model picker has no usage action and no per-model detail line; /usage is the way to the full list.
   setup.mockInput.pressEscape()
-  await setup.waitForFrame((frame) => !frame.includes("Usage › Claude Opus 5"))
+  await setup.waitForFrame((frame) => !frame.includes("Pemakaian › Claude Opus 5"))
   await setup.mockInput.typeText("/models")
   setup.mockInput.pressEnter()
-  await setup.waitForFrame((frame) => frame.includes("Search models") && frame.includes("favorite ctrl+f"))
+  await setup.waitForFrame((frame) => frame.includes("Cari model") && frame.includes("favorit ctrl+f"))
   const picker = setup.captureCharFrame()
   expect(picker).not.toContain("usage ctrl+u")
   expect(picker).not.toContain("per 1M")
@@ -296,14 +296,14 @@ test("/usage lists the Go allowance above the Console limits once the workspace 
 
   const on = await open(true)
   expect(on).toContain("OpenCode Go")
-  expect(on).toMatch(/5-hour resets .+100% used/)
-  expect(on).toMatch(/Weekly resets .+62% used/)
-  expect(on).toMatch(/Monthly resets .+30% used/)
-  expect(on).not.toContain("No limits apply")
+  expect(on).toMatch(/5 jam reset .+100% terpakai/)
+  expect(on).toMatch(/Mingguan reset .+62% terpakai/)
+  expect(on).toMatch(/Bulanan reset .+30% terpakai/)
+  expect(on).not.toContain("Tidak ada batas")
   // The prompt stays as it was: the allowance shows only in /usage.
-  expect(on).not.toMatch(/OpenCode Go +\d+% used/)
+  expect(on).not.toMatch(/OpenCode Go +\d+% terpakai/)
 
   const off = await open(false)
-  expect(off).not.toContain("5-hour")
-  expect(off).toContain("No limits apply to your models")
+  expect(off).not.toContain("5 jam")
+  expect(off).toContain("Tidak ada batas untuk model Anda")
 })

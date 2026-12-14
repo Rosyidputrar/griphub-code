@@ -52,19 +52,19 @@ export function DialogFreeModels(props: {
 
   return (
     <DialogSelect
-      title="Free models"
-      description="Connect a provider for access to more models"
+      title="Model gratis"
+      description="Hubungkan provider untuk akses ke lebih banyak model"
       options={options()}
       actions={[
         {
           command: "model.dialog.provider",
-          title: "connect provider",
+          title: "hubungkan provider",
           selection: "none",
           onTrigger: props.onConnect,
         },
         {
           command: "model.dialog.favorite",
-          title: (option) => (isFavorite(option?.value) ? "unfavorite" : "favorite"),
+          title: (option) => (isFavorite(option?.value) ? "hapus favorit" : "favorit"),
           onTrigger: (option) => local.model.toggleFavorite(option.value),
         },
       ]}

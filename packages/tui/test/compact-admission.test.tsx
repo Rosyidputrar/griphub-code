@@ -210,12 +210,12 @@ test.each(["first", "second"])(
       await setup.mockInput.typeText("/models")
       setup.mockInput.pressEnter()
       await setup.waitForFrame(
-        (frame) => frame.includes("Select model") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
+        (frame) => frame.includes("Pilih model") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
       )
       await setup.mockInput.typeText(id)
       await setup.renderOnce()
       setup.mockInput.pressEnter()
-      await setup.waitForFrame((frame) => frame.includes(`${id} model`) && !frame.includes("Select model"))
+      await setup.waitForFrame((frame) => frame.includes(`${id} model`) && !frame.includes("Pilih model"))
     }
     try {
       await ready.promise

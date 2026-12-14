@@ -937,7 +937,7 @@ test("direct command panel renders grouped actions without catalog commands", as
 
     expect(frame).toContain("Commands")
     expect(frame).toMatch(/^ {2}Commands/m)
-    expect(frame).toContain("Search")
+    expect(frame).toContain("Cari")
     expect(frame).toContain("Session")
     expect(frame).toContain("Agent")
     expect(frame).toContain("Open editor")
@@ -961,12 +961,12 @@ test("direct command panel renders grouped actions without catalog commands", as
     app.mockInput.pressKey("u", { ctrl: true })
     await app.mockInput.typeText("review")
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("No results found")
+    expect(app.captureCharFrame()).toContain("Tidak ada hasil")
 
     app.mockInput.pressKey("u", { ctrl: true })
     await app.mockInput.typeText("deploy")
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("No results found")
+    expect(app.captureCharFrame()).toContain("Tidak ada hasil")
 
     app.mockInput.pressKey("u", { ctrl: true })
     await app.mockInput.typeText("status")
@@ -1632,7 +1632,7 @@ test("direct footer rejects local commands submitted with the queue shortcut", a
     app.mockInput.pressEnter()
     await Bun.sleep(0)
     expect(submitted).toEqual([])
-    expect(statuses).toContain("this prompt cannot be queued")
+    expect(statuses).toContain("prompt ini tidak bisa diantrekan")
   } finally {
     app.cleanup()
   }
@@ -2475,8 +2475,8 @@ test("direct model panel keeps native V2 light search and options readable on a 
     const frame = app.captureCharFrame()
     const list = panelMenu(app.renderer.root)
 
-    expect(frame).toContain("Select model")
-    expect(frame).toContain("Search")
+    expect(frame).toContain("Pilih model")
+    expect(frame).toContain("Cari")
     expect(frame).toContain("opencode")
     expect(frame).toContain("GPT-5")
     expect(frame).toContain("current")

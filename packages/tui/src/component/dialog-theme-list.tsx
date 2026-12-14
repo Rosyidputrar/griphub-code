@@ -23,9 +23,9 @@ export function DialogThemeList(props: { onClose?: () => void }) {
 
   return (
     <DialogSelect
-      title="Themes"
+      title="Tema"
       searchInTitle
-      titlePlaceholder="Search themes"
+      titlePlaceholder="Cari tema"
       options={options}
       current={initial}
       onCancel={props.onClose}

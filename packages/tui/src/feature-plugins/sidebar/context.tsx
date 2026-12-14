@@ -26,13 +26,13 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
             <>
               <text fg={theme.text.muted}>{value().tokens.toLocaleString()} tokens</text>
               <Show when={value().percent !== undefined}>
-                <text fg={theme.text.muted}>{value().percent}% used</text>
+                <text fg={theme.text.muted}>{value().percent}% terpakai</text>
               </Show>
             </>
           )}
         </Show>
         <Show when={cost() > 0}>
-          <text fg={theme.text.muted}>{`≈Rp${rupiah.format(cost() * GRIPHUB_USD_IDR)} spent`}</text>
+          <text fg={theme.text.muted}>{`≈Rp${rupiah.format(cost() * GRIPHUB_USD_IDR)} terpakai`}</text>
         </Show>
       </box>
     </Show>

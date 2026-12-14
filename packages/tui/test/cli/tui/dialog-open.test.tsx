@@ -733,7 +733,7 @@ test("shows an initial loading shell instead of reporting an empty list", async 
     await fixture.app.waitForFrame(
       (frame) => frame.includes("Search sessions and projects") && frame.includes("Refreshing"),
     )
-    expect(fixture.app.captureCharFrame()).not.toContain("No items available")
+    expect(fixture.app.captureCharFrame()).not.toContain("Tidak ada item")
     await fixture.app.mockInput.typeText("missing")
     await fixture.app.waitForFrame((frame) => frame.includes("Searching sessions and projects"))
     expect(fixture.app.captureCharFrame()).not.toContain("No matches")

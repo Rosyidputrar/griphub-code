@@ -67,7 +67,7 @@ test("custom commands commit the captured agent, model and variant before execut
     await setup.waitForFrame((frame) => frame.includes("Plan ·"))
     setup.mockInput.pressKey("F8")
     await setup.waitForFrame(
-      (frame) => frame.includes("Select model") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
+      (frame) => frame.includes("Pilih model") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
     )
     await setup.mockInput.typeText("second")
     await setup.renderOnce()

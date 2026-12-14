@@ -412,12 +412,12 @@ test("renders one gap before an empty state", async () => {
   )
 
   try {
-    await app.waitForFrame((frame) => frame.includes("No items available"))
+    await app.waitForFrame((frame) => frame.includes("Tidak ada item"))
     const lines = app
       .captureCharFrame()
       .split("\n")
       .map((line) => line.trim())
-    expect(lines.indexOf("No items available") - lines.indexOf("Search")).toBe(2)
+    expect(lines.indexOf("Tidak ada item") - lines.indexOf("Cari")).toBe(2)
   } finally {
     app.renderer.destroy()
   }
@@ -436,7 +436,7 @@ test("footer actions run when filtering leaves no selected row", async () => {
 
   try {
     for (const key of "missing") app.mockInput.pressKey(key)
-    await app.waitForFrame((frame) => frame.includes("No results found"))
+    await app.waitForFrame((frame) => frame.includes("Tidak ada hasil"))
 
     app.mockInput.pressKey("d", { ctrl: true })
     const frame = app.captureCharFrame().split("\n")
@@ -497,7 +497,7 @@ test("selects a repopulated option after removing the only option", async () => 
 
   try {
     select.replaceOptions([])
-    await select.app.waitForFrame((frame) => frame.includes("No items available"))
+    await select.app.waitForFrame((frame) => frame.includes("Tidak ada item"))
     select.app.mockInput.pressEnter()
     expect(select.selected).toEqual([])
 
@@ -523,7 +523,7 @@ test("keeps the cursor index while options are temporarily empty", async () => {
     select.app.mockInput.pressArrow("down")
     await select.app.waitFor(() => select.moved.at(-1) === "third")
     select.replaceOptions([])
-    await select.app.waitForFrame((frame) => frame.includes("No items available"))
+    await select.app.waitForFrame((frame) => frame.includes("Tidak ada item"))
 
     select.replaceOptions(options)
     await select.app.waitForFrame((frame) => frame.includes("third"))
@@ -644,11 +644,11 @@ test("shows no-match and still closes after a flat filter goes empty", async () 
     await select.app.mockInput.typeText("models")
     await select.app.waitForFrame((frame) => frame.includes("models.dev") && !frame.includes("opencode2"))
     await select.app.mockInput.typeText(" missing")
-    await select.app.waitForFrame((frame) => frame.includes("No results found"))
+    await select.app.waitForFrame((frame) => frame.includes("Tidak ada hasil"))
     expect(select.app.captureCharFrame()).not.toContain("models.dev")
 
     select.app.mockInput.pressEscape()
-    await select.app.waitForFrame((frame) => !frame.includes("Mutable options") && !frame.includes("No results found"))
+    await select.app.waitForFrame((frame) => !frame.includes("Mutable options") && !frame.includes("Tidak ada hasil"))
   } finally {
     select.app.renderer.destroy()
   }

@@ -71,8 +71,8 @@ export function limitLabel(usage: ModelUsage | undefined, model: ModelInfo) {
   if (!usage) return undefined
   const level = usageLevel(usage, model)
   if (level === "plenty") return undefined
-  if (level === "reached") return { text: "Limit reached", danger: true }
-  return { text: `${formatDollars(usage.left)} left`, danger: level === "out" }
+  if (level === "reached") return { text: "Limit tercapai", danger: true }
+  return { text: `${formatDollars(usage.left)} tersisa`, danger: level === "out" }
 }
 
 /** `/usage`: the models the workspace limits, with what each has left. */
@@ -107,30 +107,30 @@ export function DialogUsage() {
       <Match when={limits.info()}>
         {(info) => (
           <DialogSelect
-            title="Usage"
+            title="Pemakaian"
             description={[
               info().workspace.name ? `Workspace: ${info().workspace.name}` : undefined,
               rows().length > 0
-                ? `${go().length > 0 ? "Console limits reset" : "Resets"} ${formatReset(resets())}`
+                ? `${go().length > 0 ? "Batas Console direset" : "Direset"} ${formatReset(resets())}`
                 : undefined,
             ]
               .filter(Boolean)
               .join(" · ")}
-            placeholder="Search models"
+            placeholder="Cari model"
             options={[
               ...go().map((row) => ({
                 title: row.title,
                 value: row.value,
                 category: "OpenCode Go",
-                description: `resets ${formatReset(row.meter.resetsAt)}`,
-                footer: `${Math.round(row.meter.percent)}% used`,
+                description: `reset ${formatReset(row.meter.resetsAt)}`,
+                footer: `${Math.round(row.meter.percent)}% terpakai`,
                 footerColor: row.meter.limited ? theme.text.feedback.error.base : undefined,
               })),
               ...rows().map((row) => ({
                 title: row.model.name,
                 value: key(row.model),
-                category: go().length > 0 ? "Console limits" : undefined,
-                footer: selected() === key(row.model) ? `${formatDollars(row.usage.left)} left` : undefined,
+                category: go().length > 0 ? "Batas Console" : undefined,
+                footer: selected() === key(row.model) ? `${formatDollars(row.usage.left)} tersisa` : undefined,
                 footerColor:
                   row.level === "out" || row.level === "reached" ? theme.text.feedback.error.base : undefined,
                 onSelect: () => dialog.replace(() => <DialogUsageModel model={row.model} />),
@@ -140,7 +140,7 @@ export function DialogUsage() {
             emptyView={
               <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
                 <text fg={theme.text.muted} wrapMode="word">
-                  No limits apply to your models. Paid models stop only if the workspace runs out of credits.
+                  Tidak ada batas untuk model Anda. Model berbayar berhenti hanya jika kredit workspace habis.
                 </text>
               </box>
             }
@@ -148,15 +148,15 @@ export function DialogUsage() {
         )}
       </Match>
       <Match when={limits.info() === null}>
-        <DialogLayout header={<DialogHeader title="Usage" />}>
+        <DialogLayout header={<DialogHeader title="Pemakaian" />}>
           <text fg={theme.text.muted} wrapMode="word">
-            Sign in to OpenCode Console with /connect to see your workspace's usage limits.
+            Masuk ke OpenCode Console dengan /connect untuk melihat batas pemakaian workspace Anda.
           </text>
         </DialogLayout>
       </Match>
       <Match when={true}>
-        <DialogLayout header={<DialogHeader title="Usage" />}>
-          <text fg={theme.text.muted}>Loading…</text>
+        <DialogLayout header={<DialogHeader title="Pemakaian" />}>
+          <text fg={theme.text.muted}>Memuat…</text>
         </DialogLayout>
       </Match>
     </Switch>
@@ -182,24 +182,24 @@ export function DialogUsageModel(props: { model: ModelInfo }) {
         <DialogHeader
           titleView={
             <text fg={theme.text.base}>
-              <span style={{ fg: theme.text.muted }}>Usage › </span>
+              <span style={{ fg: theme.text.muted }}>Pemakaian › </span>
               {props.model.name}
             </text>
           }
         />
       }
     >
-      <Show when={usage()} fallback={<text fg={theme.text.muted}>No limits apply to {props.model.name}.</text>}>
+      <Show when={usage()} fallback={<text fg={theme.text.muted}>Tidak ada batas untuk {props.model.name}.</text>}>
         {(value) => (
           <box gap={1}>
             <box>
               <text fg={short() ? theme.text.feedback.error.base : theme.text.base} attributes={TextAttributes.BOLD}>
-                {formatDollars(value().left)} remaining
+                {formatDollars(value().left)} tersisa
               </text>
-              <text fg={theme.text.muted}>Resets {formatReset(value().resetsAt)}</text>
+              <text fg={theme.text.muted}>Reset {formatReset(value().resetsAt)}</text>
             </box>
             <box>
-              <text fg={theme.text.muted}>Limits</text>
+              <text fg={theme.text.muted}>Batas</text>
               <For each={value().limits}>
                 {(item, index) => (
                   <box>
@@ -216,7 +216,7 @@ export function DialogUsageModel(props: { model: ModelInfo }) {
                       >
                         {index() === 0 ? "•" : "-"}{" "}
                       </span>
-                      {formatDollars(item.spent)} used of {formatDollars(item.budget.limit)}
+                      {formatDollars(item.spent)} terpakai dari {formatDollars(item.budget.limit)}
                     </text>
                     <box paddingLeft={2}>
                       <text fg={theme.text.muted} wrapMode="word">
@@ -235,9 +235,9 @@ export function DialogUsageModel(props: { model: ModelInfo }) {
 }
 
 const GO_WINDOWS = [
-  ["rolling", "5-hour"],
-  ["weekly", "Weekly"],
-  ["monthly", "Monthly"],
+  ["rolling", "5 jam"],
+  ["weekly", "Mingguan"],
+  ["monthly", "Bulanan"],
 ] as const
 
 // Each warning shows once per model while OpenCode runs, however many sessions use the model.
@@ -269,18 +269,18 @@ export function useUsageAlerts(sessionID: () => string) {
     warned.add(key)
     if (level === "reached") {
       toast.show({
-        title: `${model.name} limit reached`,
-        message: `Resets ${formatReset(usage.resetsAt)}`,
+        title: `${model.name}: limit tercapai`,
+        message: `Reset ${formatReset(usage.resetsAt)}`,
         variant: "error",
-        action: { label: "Switch model", run: () => keymap.dispatch("model.list") },
+        action: { label: "Ganti model", run: () => keymap.dispatch("model.list") },
       })
       return
     }
     toast.show({
-      title: `Running low on ${model.name}`,
-      message: `${formatDollars(usage.left)} left · resets ${formatReset(usage.resetsAt)}`,
+      title: `${model.name} hampir habis`,
+      message: `sisa ${formatDollars(usage.left)} · reset ${formatReset(usage.resetsAt)}`,
       variant: "warning",
-      action: { label: "View usage", run: () => keymap.dispatch("usage.show") },
+      action: { label: "Lihat pemakaian", run: () => keymap.dispatch("usage.show") },
     })
   })
 }

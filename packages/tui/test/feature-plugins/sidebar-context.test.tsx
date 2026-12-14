@@ -80,7 +80,7 @@ test("sidebar shows session cost in rupiah", async () => {
 
   try {
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain(`≈Rp${rupiah.format(GRIPHUB_USD_IDR)} spent`)
+    expect(app.captureCharFrame()).toContain(`≈Rp${rupiah.format(GRIPHUB_USD_IDR)} terpakai`)
   } finally {
     app.renderer.destroy()
   }

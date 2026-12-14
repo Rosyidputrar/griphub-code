@@ -169,7 +169,7 @@ async function palette(app: App, command: string) {
   app.mockInput.pressKey("p", { ctrl: true })
   await app.waitFor(() => app.renderer.currentFocusedRenderable instanceof InputRenderable)
   await app.mockInput.typeText(command)
-  return app.waitForFrame((frame) => frame.includes(command) && frame.includes("Settings ·"))
+  return app.waitForFrame((frame) => frame.includes(command) && frame.includes("Pengaturan ·"))
 }
 
 async function undoLast(app: App) {
@@ -497,13 +497,13 @@ test("with rich media, each tile opens the viewer at its file in the session's m
   })
   expect(tiles(app)).toEqual([])
 
-  await palette(app, "Transcript images")
+  await palette(app, "Gambar transkrip")
   app.mockInput.pressEnter()
-  await app.waitForFrame((frame) => /Transcript images +off /.test(frame))
+  await app.waitForFrame((frame) => /Gambar transkrip +mati /.test(frame))
   app.mockInput.pressArrow("right")
   await until(app, () => tiles(app).length === 6)
   app.mockInput.pressEscape()
-  await app.waitForFrame((frame) => !frame.includes("Transcript images"))
+  await app.waitForFrame((frame) => !frame.includes("Gambar transkrip"))
   const gallery = collectSessionMedia(media.slice(1).toReversed(), { directory }, { exists: () => true }, false)
   // "+3 more" stands in for the tool's last three files, after its text.
   const shown = gallery.filter((item) => !/:tool:call_shots:[4-6]$/.test(item.id))

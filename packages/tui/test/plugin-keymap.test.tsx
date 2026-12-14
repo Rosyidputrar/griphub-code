@@ -41,7 +41,7 @@ test("setup layers before and after await reach keyboard, palette, and slash acr
   setup.mockInput.pressKey("g", { ctrl: true })
   setup.mockInput.pressKey("F9")
   await search(setup, "Setup check")
-  await setup.waitForFrame((frame) => frame.includes("No results found"))
+  await setup.waitForFrame((frame) => frame.includes("Tidak ada hasil"))
   expect(setup.captureCharFrame()).not.toContain("Setup keymap ran 4")
   expect(setup.captureCharFrame()).not.toContain("Sync keymap ran 2")
   setup.mockInput.pressEscape()
@@ -128,7 +128,7 @@ test("failed setup reports batched layer errors and disposes earlier and later s
 
 async function search(setup: Fixture, query: string) {
   setup.mockInput.pressKey("p", { ctrl: true })
-  await setup.waitForFrame((frame) => frame.includes("Commands"))
+  await setup.waitForFrame((frame) => frame.includes("Perintah"))
   await setup.waitFor(() => setup.renderer.currentFocusedEditor instanceof InputRenderable)
   await setup.mockInput.typeText(query)
 }

@@ -921,7 +921,7 @@ test("escape closes an open command palette instead of cancelling an arriving qu
   try {
     scene.dialog().replace(() => <CommandPaletteDialog />)
     await scene.app.waitForFrame(
-      (frame) => frame.includes("Commands") && scene.app.renderer.currentFocusedRenderable instanceof InputRenderable,
+      (frame) => frame.includes("Perintah") && scene.app.renderer.currentFocusedRenderable instanceof InputRenderable,
     )
 
     scene.ask([
@@ -937,7 +937,7 @@ test("escape closes an open command palette instead of cancelling an arriving qu
     await scene.app.waitForFrame((frame) => frame.includes("Option A"))
 
     scene.app.mockInput.pressEscape()
-    await scene.app.waitForFrame((frame) => !frame.includes("Commands"))
+    await scene.app.waitForFrame((frame) => !frame.includes("Perintah"))
     expect(scene.cancellations).toEqual([])
     expect(scene.app.captureCharFrame()).toContain("Option A")
 
