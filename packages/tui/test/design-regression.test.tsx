@@ -1,0 +1,65 @@
+/** @jsxImportSource @opentui/solid */
+import { expect, test } from "bun:test"
+import { testRender } from "@opentui/solid"
+import type { JSX } from "solid-js"
+import { ConfigProvider } from "../src/config"
+import { ThemeProvider } from "../src/context/theme"
+import { RasterLogo } from "../src/component/raster-logo"
+import { OnboardingHint } from "../src/routes/onboarding-hint"
+import { SessionHeader } from "../src/routes/session/session-header"
+import { emptyThemeSource } from "./fixture/fixture"
+import { TestTuiContexts } from "./fixture/tui-environment"
+import { createTuiResolvedConfig } from "./fixture/tui-runtime"
+
+async function frame(content: () => JSX.Element, size: { width: number; height: number }) {
+  const app = await testRender(
+    () => (
+      <TestTuiContexts>
+        <ConfigProvider config={createTuiResolvedConfig()}>
+          <ThemeProvider mode="dark" source={emptyThemeSource}>
+            {content()}
+          </ThemeProvider>
+        </ConfigProvider>
+      </TestTuiContexts>
+    ),
+    size,
+  )
+  try {
+    await app.renderOnce()
+    return app.captureCharFrame()
+  } finally {
+    await app.dispose()
+  }
+}
+
+test("the session header regresses at 80x24 and 120x40", async () => {
+  const header = () => <SessionHeader model="glm-5.4" effort="high" used={42_000} limit={200_000} />
+
+  const narrow = await frame(header, { width: 80, height: 24 })
+  expect(narrow).toContain("glm-5.4")
+  expect(narrow).toContain("high")
+  expect(narrow).toContain("42k/200k")
+  expect(narrow).toContain("●")
+
+  const wide = await frame(header, { width: 120, height: 40 })
+  expect(wide).toContain("glm-5.4")
+  expect(wide).toContain("high")
+  expect(wide).toContain("42k/200k")
+  expect(wide).toContain("●")
+})
+
+test("onboarding hint shows the connect steps only while disconnected", async () => {
+  const disconnected = await frame(() => <OnboardingHint connected={false} loaded />, { width: 80, height: 24 })
+  expect(disconnected).toContain("Hubungkan GripHub")
+  expect(disconnected).toContain("/connect")
+  expect(disconnected).toContain("API key")
+
+  const connected = await frame(() => <OnboardingHint connected loaded />, { width: 80, height: 24 })
+  expect(connected).not.toContain("Hubungkan GripHub")
+})
+
+test("the raster logo draws block glyphs at 80x24", async () => {
+  const output = await frame(() => <RasterLogo animate={false} />, { width: 80, height: 24 })
+  expect(output.trim().length).toBeGreaterThan(0)
+  expect(output).toMatch(/[█▀▄]/u)
+})
