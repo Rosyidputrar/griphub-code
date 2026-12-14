@@ -1,5 +1,7 @@
 import { define } from "@opencode/plugin/effect/plugin"
 import { Money } from "@opencode/schema/money"
+import { FSUtil } from "@opencode/util/fs-util"
+import { Global } from "@opencode/util/global"
 import { Clock, Duration, Effect, Option, Result, Schema, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { App } from "../../app.js"
@@ -12,6 +14,7 @@ import { Variant } from "../../variant.js"
 import type { PluginInternal } from "../internal.js"
 import { GriphubBudget } from "./griphub-budget.js"
 import { GriphubChain } from "./griphub-chain.js"
+import { GriphubUsage } from "./griphub-usage.js"
 import { ProviderRefresh } from "./refresh.js"
 
 const providerID = Provider.ID.make("griphub")
@@ -74,6 +77,20 @@ const Usage = Schema.Struct({
     Schema.NullOr(
       Schema.Struct({
         rates: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
+      }),
+    ),
+  ),
+  loyalty: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        discountRate: Count,
+      }),
+    ),
+  ),
+  account: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        creditExpiresAt: Schema.optional(Schema.NullOr(Schema.String)),
       }),
     ),
   ),
@@ -141,30 +158,64 @@ export const GriphubPlugin = define({
     ) =>
       `griphub:${IntegrationConnection.key(connection) ?? "settings"}:${SharedCache.fingerprint(apiKey)}:${cloud}`
 
+    const fs = yield* FSUtil.Service
+    const global = yield* Global.Service
+
     // Credit balance goes stale quickly, so it is cached briefly instead of fetched on every step. A failed read keeps
     // the last known value, and an unknown value never blocks a request.
-    const quota = { remaining: undefined as number | undefined, at: 0 }
-    const readQuota = Effect.fnUntraced(function* () {
-      const now = yield* Clock.currentTimeMillis
-      if (quota.at !== 0 && now - quota.at < 30_000) return quota.remaining
-      const { apiKey } = yield* active()
-      if (!apiKey) return quota.remaining
-      // Back off to the next interval even when the portal is down.
-      quota.at = now
-      quota.remaining = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
-        Effect.map((usage) => usage.quota?.remaining ?? undefined),
-        Effect.timeout("4 seconds"),
-        Effect.orElseSucceed(() => quota.remaining),
-      )
-      return quota.remaining
+    const usage = { value: undefined as GriphubUsage.Usage | undefined, at: 0 }
+    // The local snapshot is a best-effort mirror for clients that cannot reach the plugin protocol: a write failure
+    // never fails a refresh, and unknown account fields stay null.
+    const publish = Effect.fnUntraced(function* () {
+      const catalog = discovered.value
+      if (!catalog || catalog.models.length === 0) return
+      yield* GriphubUsage.write(fs, {
+        directory: global.data,
+        snapshot: GriphubUsage.snapshot({
+          now: yield* Clock.currentTimeMillis,
+          usage: usage.value ?? { balance: null, discountRate: null, creditExpiresAt: null },
+          models: catalog.models,
+        }),
+      }).pipe(Effect.ignore)
     })
+    const readUsage = Effect.fnUntraced(function* () {
+      const now = yield* Clock.currentTimeMillis
+      if (usage.at !== 0 && now - usage.at < 30_000) return usage.value
+      const { apiKey } = yield* active()
+      if (!apiKey) return usage.value
+      // Back off to the next interval even when the portal is down.
+      usage.at = now
+      usage.value = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
+        Effect.map(usageFrom),
+        Effect.timeout("4 seconds"),
+        Effect.orElseSucceed(() => usage.value),
+      )
+      yield* publish()
+      return usage.value
+    })
+    // Fills the local snapshot in the background. The quota gate keeps its own short read, so this slower call never
+    // delays a request and can wait longer for the portal.
+    const refreshSnapshot = Effect.fnUntraced(function* () {
+      const { apiKey } = yield* active()
+      if (!apiKey) return
+      const body = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
+        Effect.timeout("10 seconds"),
+        Effect.orElseSucceed(() => undefined),
+      )
+      if (!body) return
+      usage.value = usageFrom(body)
+      usage.at = yield* Clock.currentTimeMillis
+      yield* publish()
+    })
+    yield* refreshSnapshot().pipe(Effect.forkScoped({ startImmediately: true }))
 
     yield* ctx.session.hook(
       "http.request",
       (event) =>
         Effect.gen(function* () {
-          const remaining = yield* readQuota().pipe(Effect.orElseSucceed(() => undefined))
+          const remaining = (yield* readUsage())?.balance
           if (GriphubBudget.allows(remaining)) return
           // A 402 is what opencode maps to a quota error, so a step fails as an exhausted balance rather than auth.
           event.response = new Response(
@@ -230,11 +281,16 @@ export const GriphubPlugin = define({
             })
             GriphubBudget.add(ledger, step.sessionID, credits)
             // Keep the short-lived balance honest between portal reads.
-            if (quota.remaining !== undefined) quota.remaining = Math.max(0, quota.remaining - credits)
+            if (usage.value?.balance != null)
+              usage.value = { ...usage.value, balance: Math.max(0, usage.value.balance - credits) }
           }),
         ),
         Effect.forkScoped({ startImmediately: true }),
       )
+
+    // A previous run's snapshot already has the account state, so a restart shows its balance before any refresh.
+    const restored = yield* GriphubUsage.restore(fs, global.data)
+    if (restored && !usage.value) usage.value = restored
 
     // The catalog has to be ready while the plugin activates: a cold client reads it immediately after. Fetch it here
     // with a tight budget rather than through SharedCache, whose retries can outlast that read.
@@ -244,13 +300,15 @@ export const GriphubPlugin = define({
       // Only /v1/models and model-status block activation. /api/user-usage is the slowest endpoint (seconds), so it is
       // left to the periodic ProviderRefresh background; until then prices fall back to the credits in /v1/models and
       // unknown stock fails open as healthy.
-      const models = yield* fetchModels(http, cloud, apiKey, ctx.app, undefined).pipe(
+      const fetched = yield* fetchModels(http, cloud, apiKey, ctx.app, undefined).pipe(
         Effect.orElseSucceed(() => undefined),
       )
-      if (!models) return undefined
-      return { key: catalogKey(connection, apiKey), baseURL: `${cloud}/v1`, models }
+      if (!fetched) return undefined
+      return { key: catalogKey(connection, apiKey), baseURL: `${cloud}/v1`, models: fetched.models }
     })
     discovered.value = initial
+    // Mirror the cold catalog at once; the refresh and each usage read replace the account fields later.
+    yield* publish()
 
     // ProviderRefresh's own warm-up returns the seed above; its interval refresh then reads fresh prices and stock.
     const skipWarmup = { pending: true }
@@ -270,12 +328,15 @@ export const GriphubPlugin = define({
       }
       const key = catalogKey(connection, apiKey)
       const previous = current?.key === key ? current : undefined
-      const models = yield* cache
+      const loaded = yield* cache
         .get({ key, ...options, load: fetchModels(http, cloud, apiKey, ctx.app, "4 seconds") })
-        .pipe(Effect.orElseSucceed(() => previous?.models))
+        .pipe(Effect.orElseSucceed(() => undefined))
+      const models = loaded?.models ?? previous?.models
       if (!models) return { connection, value: previous, poll: true }
+      if (loaded?.usage) usage.value = loaded.usage
       const value = { key, baseURL: `${cloud}/v1`, models }
       discovered.value = value
+      yield* publish()
       return { connection, value, poll: true }
     })
 
@@ -338,6 +399,12 @@ function get(http: HttpClient.HttpClient, url: string, apiKey: string, app: App.
   )
 }
 
+const usageFrom = (body: typeof Usage.Type): GriphubUsage.Usage => ({
+  balance: body.quota?.remaining ?? null,
+  discountRate: body.loyalty?.discountRate ?? null,
+  creditExpiresAt: body.account?.creditExpiresAt ?? null,
+})
+
 // The health and price endpoints are best effort: a 401/500 there leaves every model listed, while only a failure of
 // the model list itself keeps the previous catalog. SharedCache holds that catalog until the next successful load.
 function fetchModels(
@@ -348,7 +415,7 @@ function fetchModels(
   usageTimeout: Duration.Input | undefined,
 ) {
   return Effect.gen(function* () {
-    const [listed, status, usage] = yield* Effect.all(
+    const [listed, status, portal] = yield* Effect.all(
       [
         get(http, `${root}/v1/models`, apiKey, app).pipe(
           Effect.flatMap(HttpClientResponse.schemaBodyJson(List)),
@@ -364,11 +431,11 @@ function fetchModels(
           Effect.orElseSucceed(() => ({ models: [] as readonly unknown[] })),
         ),
         usageTimeout === undefined
-          ? Effect.succeed({} as typeof Usage.Type)
+          ? Effect.succeed(undefined)
           : get(http, `${root}/api/user-usage`, apiKey, app).pipe(
               Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
               Effect.timeout(usageTimeout),
-              Effect.orElseSucceed(() => ({} as typeof Usage.Type)),
+              Effect.orElseSucceed(() => undefined),
             ),
       ],
       { concurrency: "unbounded" },
@@ -380,7 +447,7 @@ function fetchModels(
       }),
     )
     const rates = new Map(
-      (usage.pricing?.rates ?? []).flatMap((raw) => {
+      (portal?.pricing?.rates ?? []).flatMap((raw) => {
         const item = Option.getOrUndefined(decodeRate(raw))
         return item ? [[item.target, item] as const] : []
       }),
@@ -391,32 +458,37 @@ function fetchModels(
           const item = Option.getOrUndefined(decodeStatus(raw))
           return item ? [{ id: item.model, name: item.name ?? item.model }] : []
         })
-    return items.flatMap((item): readonly Discovered[] => {
-      const capabilities = item.capabilities ?? {}
-      const rate = rates.get(item.id)
-      const image = capabilities.imageOutput === true || item.pricing?.unit === "credits_per_image"
-      const state = health.get(item.id)
-      const success = state?.recentSuccessRate ?? state?.successRate
-      const healthy =
-        (state === undefined || (state.state === "up" && (success ?? 0) >= healthySuccessRate)) &&
-        (rate === undefined || rate.stockStatus === "available")
-      return [
-        {
-          id: item.id,
-          name: item.name ?? item.id,
-          context: capabilities.contextWindow ?? item.context_length ?? undefined,
-          output: capabilities.maxOutput ?? item.max_completion_tokens ?? undefined,
-          tools: capabilities.tools !== false,
-          vision: capabilities.vision === true,
-          reasoning: capabilities.reasoning === true,
-          image,
-          healthy,
-          cost: image ? undefined : price(rate?.creditsPerMillion ?? item.pricing?.credits),
-          creditsPerMillion: rate?.creditsPerMillion ?? item.pricing?.credits ?? undefined,
-          floorCredits: rate?.floorCredits ?? undefined,
-        },
-      ]
-    })
+    return {
+      models: items.flatMap((item): readonly Discovered[] => {
+        const capabilities = item.capabilities ?? {}
+        const rate = rates.get(item.id)
+        const image = capabilities.imageOutput === true || item.pricing?.unit === "credits_per_image"
+        const state = health.get(item.id)
+        const success = state?.recentSuccessRate ?? state?.successRate
+        const healthy =
+          (state === undefined || (state.state === "up" && (success ?? 0) >= healthySuccessRate)) &&
+          (rate === undefined || rate.stockStatus === "available")
+        return [
+          {
+            id: item.id,
+            name: item.name ?? item.id,
+            context: capabilities.contextWindow ?? item.context_length ?? undefined,
+            output: capabilities.maxOutput ?? item.max_completion_tokens ?? undefined,
+            tools: capabilities.tools !== false,
+            vision: capabilities.vision === true,
+            reasoning: capabilities.reasoning === true,
+            image,
+            healthy,
+            cost: image ? undefined : price(rate?.creditsPerMillion ?? item.pricing?.credits),
+            creditsPerMillion: rate?.creditsPerMillion ?? item.pricing?.credits ?? undefined,
+            floorCredits: rate?.floorCredits ?? undefined,
+          },
+        ]
+      }),
+      usage: portal
+        ? usageFrom(portal)
+        : undefined,
+    }
   })
 }
 
