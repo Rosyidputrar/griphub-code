@@ -415,7 +415,7 @@ export function DialogOpen(props: { sessions: SessionInfo[]; onLoad: (sessions: 
                   ]
                 : []),
             ]}
-            footerHints={[...(projectID() ? [{ title: "new worktree", label: "ctrl+n" }] : [])]}
+            footerHints={[...(projectID() ? [{ title: "worktree baru", label: "ctrl+n" }] : [])]}
             noMatchView={
               <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
                 <text fg={theme.text.muted}>
@@ -452,7 +452,7 @@ export function DialogOpen(props: { sessions: SessionInfo[]; onLoad: (sessions: 
           placeholder="Worktree name (optional)"
           description={() => <text fg={theme.text.muted}>Leave blank for a random name.</text>}
           busy={creating()}
-          busyText="Creating worktree…"
+          busyText="Membuat worktree…"
           onCancel={cancelCreation}
           onConfirm={(value) => {
             const id = projectID()!
@@ -473,7 +473,7 @@ export function DialogOpen(props: { sessions: SessionInfo[]; onLoad: (sessions: 
                 location.set(target)
               })
               .catch((error: unknown) =>
-                toast.show({ title: "Creating worktree failed", message: errorMessage(error), variant: "error" }),
+                toast.show({ title: "Gagal membuat worktree", message: errorMessage(error), variant: "error" }),
               )
               .finally(() => setCreating(false))
           }}

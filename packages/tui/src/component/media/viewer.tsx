@@ -720,7 +720,7 @@ function Card(props: { item: MediaItem; width: number; current: boolean; onOpen:
 }
 
 function unsupported(item: MediaItem) {
-  if (item.kind === "other") return ["No preview for this file", item.mime]
+  if (item.kind === "other") return ["Tidak ada pratinjau untuk file ini", item.mime]
   if (item.kind === "video" && !isPlayableVideo(item)) return [`Can't play ${item.mime || "this video"}`, PLAYABLE_HINT]
   return undefined
 }

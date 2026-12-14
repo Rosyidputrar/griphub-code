@@ -990,7 +990,7 @@ export class RunFooter implements FooterApi {
     }, 5000)
   }
 
-  // Two-press interrupt: first press shows a hint ("esc again to interrupt"),
+  // Two-press interrupt: first press shows a hint ("esc lagi untuk hentikan"),
   // second press within 5 seconds fires onInterrupt. The timer resets the
   // counter if the user doesn't follow through.
   private handleInterrupt = (): boolean => {

@@ -409,7 +409,7 @@ export class RunScrollbackStream {
       if (body.type !== "text") return
       const style = entryLook(commit, this.theme.entry)
       const caption = new TextRenderable(surface.renderContext, {
-        content: body.content + (image.image ? "" : "\nNo preview"),
+        content: body.content + (image.image ? "" : "\nTanpa pratinjau"),
         width: "100%",
         wrapMode: "word",
         fg: style.fg,

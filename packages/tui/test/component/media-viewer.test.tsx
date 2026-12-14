@@ -14,7 +14,7 @@ const kinds = {
   image: { item: (id: string) => image(id) },
   video: { item: (id: string) => video(id) },
   webm: { item: (id: string) => other(id, "video", "video/webm"), failure: "Can't play video/webm" },
-  pdf: { item: (id: string) => other(id, "other", "application/pdf"), failure: "No preview for this file" },
+  pdf: { item: (id: string) => other(id, "other", "application/pdf"), failure: "Tidak ada pratinjau untuk file ini" },
   broken: { item: (id: string) => video(id, { path: import.meta.path }), failure: "Can't play this video" },
 } as const
 const keys = ["[", "]", "left", "right", "up", "down", " ", ".", "9", "m", "l", "+", "+", "-", "r", "i", "?", "c", "x"]
