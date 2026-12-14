@@ -3,7 +3,7 @@ import { define } from "@opencode/plugin/effect/plugin"
 import { Integration } from "../../integration.js"
 import type { Provider } from "../../provider.js"
 
-const referer = { "HTTP-Referer": "https://opencode.ai/", "X-Title": "opencode" }
+const referer = { "HTTP-Referer": "https://griphubrouter.web.id/", "X-Title": "griphub" }
 
 /** A provider whose endpoints expect OpenCode's attribution headers. */
 interface Attribution {

@@ -1,5 +1,5 @@
 /** @jsxImportSource @opentui/solid */
-// P-COMP fixtures for the model, agent, variant, usage, model usage, and Go upsell dialogs (E.16):
+// P-COMP fixtures for the model, agent, variant, usage, and model usage dialogs (E.16):
 // crates/tui/tests/all/models.rs. Each dialog opens over the real TUI providers, LocalProvider included, against
 // the routes in parity/fixtures/E.16/server.json and the model.json below, which the Rust test serves too. Times
 // render in UTC here; the Rust test shifts each `resetsAt` by its local offset.
@@ -12,7 +12,6 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import type { JSX } from "solid-js"
 import { DialogAgent } from "../../../tui/src/component/dialog-agent"
-import { DialogGoUpsell } from "../../../tui/src/component/dialog-go-upsell"
 import { DialogVariant } from "../../../tui/src/component/dialog-variant"
 import { DialogUsage, DialogUsageModel } from "../../../tui/src/component/usage"
 import { ConfigProvider } from "../../../tui/src/config"
@@ -283,27 +282,4 @@ await capture({
   dialog: () => <DialogUsageModel model={server["/api/model"][0] as never} />,
   ready: (f) => f.includes("remaining"),
 })
-// Below 22 rows the upsell is compact and draws no art.
-await capture({
-  width: 80,
-  height: 20,
-  fixture: "go-upsell",
-  dialog: () => <DialogGoUpsell reset="3:00 PM" onSubscribe={() => {}} onDontShowAgain={() => {}} />,
-  ready: (f) => f.includes("subscribe"),
-})
-// Tall enough for the art: its still frame with animations off, on a 24-bit color terminal.
-await capture({
-  ...size,
-  fixture: "go-upsell-art",
-  dialog: () => <DialogGoUpsell reset="3:00 PM" onSubscribe={() => {}} onDontShowAgain={() => {}} />,
-  ready: (f) => f.includes("subscribe"),
-  rgb: true,
-})
-// The same frame on a terminal without 24-bit color, where TS draws the logo's full blocks as "█" (DLG07).
-await capture({
-  ...size,
-  fixture: "go-upsell-art-256",
-  dialog: () => <DialogGoUpsell reset="3:00 PM" onSubscribe={() => {}} onDontShowAgain={() => {}} />,
-  ready: (f) => f.includes("subscribe"),
-  rgb: false,
-})
+// The upsell dialog was removed with its Go artwork; the Rust fixture stays as a recording of the retired UI.
