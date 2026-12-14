@@ -197,6 +197,67 @@ describe("EnvSecret.Service", () => {
       expect(reserved.field).toBe("name")
     }),
   )
+
+  storageIt.effect("redacts GRIPHUB_API_KEY from the environment alongside stored secrets", () =>
+    Effect.gen(function* () {
+      const db = (yield* Database.Service).db
+      const secrets = yield* EnvSecret.Service
+      const projectID = ProjectSchema.ID.make("proj_griphub_env_redact")
+      yield* upsertProject(db, { id: projectID, canonical: AbsolutePath.make("/tmp/proj-griphub-env-redact") })
+      yield* secrets.set({
+        name: EnvSecret.Name.make("ELEVENLABS_API_KEY"),
+        value: "sk_stored_secret_1234",
+        scope: "project",
+        projectID,
+      })
+
+      const envKey = "ghr_test_env_key_1234"
+      const previous = process.env.GRIPHUB_API_KEY
+      try {
+        process.env.GRIPHUB_API_KEY = `  ${envKey}\n`
+        const redactor = yield* secrets.redactor(projectID)
+        expect(redactor.text(`key=${envKey}`)).toBe("key=[REDACTED:GRIPHUB_API_KEY]")
+        expect(redactor.value({ env: envKey })).toEqual({ env: "[REDACTED:GRIPHUB_API_KEY]" })
+        // Stored EnvSecret values keep working (non-regression).
+        expect(redactor.text("stored=sk_stored_secret_1234")).toBe("stored=[REDACTED:ELEVENLABS_API_KEY]")
+        // The environment key is redacted but never added to the resolver's output.
+        expect(yield* secrets.resolve(projectID)).toEqual({ ELEVENLABS_API_KEY: "sk_stored_secret_1234" })
+      } finally {
+        if (previous === undefined) delete process.env.GRIPHUB_API_KEY
+        else process.env.GRIPHUB_API_KEY = previous
+      }
+    }),
+  )
+
+  storageIt.effect("adds no GRIPHUB_API_KEY needle when the environment value is empty or absent", () =>
+    Effect.gen(function* () {
+      const db = (yield* Database.Service).db
+      const secrets = yield* EnvSecret.Service
+      const emptyProjectID = ProjectSchema.ID.make("proj_griphub_env_empty")
+      const absentProjectID = ProjectSchema.ID.make("proj_griphub_env_absent")
+      yield* upsertProject(db, { id: emptyProjectID, canonical: AbsolutePath.make("/tmp/proj-griphub-env-empty") })
+      yield* upsertProject(db, { id: absentProjectID, canonical: AbsolutePath.make("/tmp/proj-griphub-env-absent") })
+
+      const output = "key=ghr_test_env_key_1234"
+      const previous = process.env.GRIPHUB_API_KEY
+      try {
+        process.env.GRIPHUB_API_KEY = "   "
+        const empty = yield* secrets.redactor(emptyProjectID)
+        expect(empty.active).toBe(false)
+        expect(empty.text(output)).toBe(output)
+        expect(empty.value({ env: output })).toEqual({ env: output })
+
+        delete process.env.GRIPHUB_API_KEY
+        const absent = yield* secrets.redactor(absentProjectID)
+        expect(absent.active).toBe(false)
+        expect(absent.text(output)).toBe(output)
+        expect(absent.value({ env: output })).toEqual({ env: output })
+      } finally {
+        if (previous === undefined) delete process.env.GRIPHUB_API_KEY
+        else process.env.GRIPHUB_API_KEY = previous
+      }
+    }),
+  )
 })
 
 describe("EnvSecret runtime integration", () => {

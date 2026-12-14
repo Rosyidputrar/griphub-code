@@ -279,8 +279,14 @@ const layer = Layer.effect(
       const cached = redactors.get(projectID)
       if (cached) return cached
       const active = yield* resolve(projectID)
+      // The GripHub provider reads its key from the environment, so it is never stored in EnvSecret.
+      // Include it in the active set without changing the resolver's own output.
+      const griphubKey = process.env.GRIPHUB_API_KEY?.trim()
       const previous = [...(retired.get("global") ?? []), ...(retired.get(scopeKey("project", projectID)) ?? [])]
-      const built = EnvSecretRedact.create(active, previous)
+      const built = EnvSecretRedact.create(
+        griphubKey ? { ...active, GRIPHUB_API_KEY: griphubKey } : active,
+        previous,
+      )
       redactors.set(projectID, built)
       return built
     })

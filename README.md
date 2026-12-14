@@ -246,11 +246,12 @@ GRIPHUB_API_KEY=sk-... bun script/griphub/sync.ts --out opencode.json
 
 ## Keamanan
 
-- API key tidak pernah ditulis ke snapshot `usage.json`, log, atau repo.
-- `usage.json` hanya berisi saldo, tier, expiry, dan health model; mode `0600`; ditulis atomik (`.tmp` + rename).
-- Installer memverifikasi `SHA256SUMS` sebelum memasang.
-- Auto-update mati secara default dan tidak menunjuk feed opencode; binary tidak bisa ditimpa rilis upstream.
-- Secret scan berjalan di CI untuk mencegah key ter-commit.
+- **Penyimpanan key**: API key GripHub disimpan sebagai teks biasa di database SQLite lokal, bukan di keychain OS. File database memakai mode `0600` di POSIX; di Windows izin mengikuti ACL profil pengguna. Jika mesin dipakai bersama, **rotate** key di dashboard GripHub.
+- **Snapshot saldo**: `usage.json` tidak memuat API key; isinya hanya saldo, tier, expiry, dan health model; mode `0600`; ditulis atomik (`.tmp` + rename).
+- **Redaksi best-effort**: nilai secret dari EnvSecret dan `GRIPHUB_API_KEY` diusahakan disamarkan dari output tool/shell menjadi `[REDACTED:<NAMA>]`. Ini bukan jaminan: prompt injection, perintah yang membaca environment lewat jalur tak terduga, atau agen yang tidak di-sandbox masih dapat membocorkan nilai. Rotasi key bila ada keraguan.
+- **Installer**: memverifikasi `SHA256SUMS` sebelum memasang.
+- **Pembaruan**: auto-update mati secara default. Feed opt-in (`GRIPHUB_UPDATE_FEED`) hanya menerima paket griphub; tanpa feed, `griphub upgrade` berhenti dan tidak menghubungi situs opencode.
+- **Secret scan**: berjalan di CI untuk membantu mencegah key ter-commit, bukan pengganti rotasi.
 
 Jika key pernah dibagikan/dipaste ke tempat tidak aman, **rotate** di dashboard GripHub.
 
