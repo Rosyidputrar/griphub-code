@@ -7,6 +7,9 @@ export const copy = {
     shell: ["ls -la", "git status", "pwd"],
     shellLabel: "Jalankan command…",
   },
+  home: {
+    tagline: "satu hub, semua model",
+  },
   empty: {
     home: "Mulai dengan satu tugas kecil.",
   },

@@ -15,6 +15,8 @@ import { useTheme } from "../context/theme"
 import { useUpdateNotification } from "../context/update-notification"
 import { useExit } from "../context/exit"
 import { FadeInText } from "../component/fade-in-text"
+import { Stack } from "../design/primitives"
+import { densityFor, gap, space } from "../design/tokens"
 import { copy } from "../copy"
 
 const placeholder = {
@@ -87,28 +89,34 @@ export function Home() {
     <>
       <box
         flexGrow={1}
-        alignItems="center"
         paddingLeft={dimensions().width < 44 ? 1 : 2}
         paddingRight={dimensions().width < 44 ? 1 : 2}
       >
         <box flexGrow={1} minHeight={0} />
-        <box height={3} minHeight={0} flexShrink={1} />
-        <box
-          flexShrink={0}
-          onSizeChange={function () {
-            setLogoWidth(this.width)
-          }}
-        >
-          <RasterLogo />
-        </box>
-        <box height={1} flexShrink={0} />
-        <UpdateNotification width={logoWidth()} />
-        <box width="100%" maxWidth={75} zIndex={1000} paddingTop={1} flexShrink={0} position="relative">
-          <Prompt ref={bind} placeholders={placeholder} disabled={forms().length > 0} />
-        </box>
-        <box paddingTop={1} flexShrink={0}>
-          <text fg={theme.text.muted}>{copy.empty.home}</text>
-        </box>
+        <box height={space[3]} minHeight={0} flexShrink={1} />
+        <Stack gap={gap(densityFor(dimensions().height))}>
+          <box flexDirection="column" alignItems="center" gap={space[1]} flexShrink={0}>
+            <box
+              onSizeChange={function () {
+                setLogoWidth(this.width)
+              }}
+            >
+              <RasterLogo />
+            </box>
+            <text fg={theme.text.muted}>{copy.home.tagline}</text>
+          </box>
+          <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
+            <UpdateNotification width={logoWidth()} />
+          </box>
+          <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
+            <box width="100%" maxWidth={75} zIndex={1000} flexShrink={0} position="relative">
+              <Prompt ref={bind} placeholders={placeholder} disabled={forms().length > 0} />
+            </box>
+          </box>
+          <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
+            <text fg={theme.text.muted}>{copy.empty.home}</text>
+          </box>
+        </Stack>
         <box flexGrow={1} minHeight={0} />
       </box>
       <box width="100%" flexShrink={0}>
