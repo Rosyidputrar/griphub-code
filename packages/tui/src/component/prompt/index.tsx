@@ -169,7 +169,7 @@ export function PromptInterruptStatus(props: {
     <text fg={props.armed ? armedColor() : props.text} wrapMode="none" truncate flexShrink={1}>
       esc{" "}
       <span style={{ fg: props.armed ? armedColor() : props.subdued }}>
-        {props.armed ? "again to interrupt" : "interrupt"}
+        {props.armed ? "lagi untuk hentikan" : "hentikan"}
       </span>
     </text>
   )
@@ -1925,7 +1925,7 @@ export function Prompt(props: PromptProps) {
                           when={!failed()}
                           fallback={
                             <box width="100%" height="100%" alignItems="center" justifyContent="center">
-                              <text fg={theme.text.muted}>No preview</text>
+                              <text fg={theme.text.muted}>Tanpa pratinjau</text>
                             </box>
                           }
                         >
@@ -1958,7 +1958,7 @@ export function Prompt(props: PromptProps) {
                     }}
                   >
                     <text fg={theme.text.muted} wrapMode="none" truncate>
-                      +{imageAttachments().length - visibleImageAttachments().length} more
+                      +{imageAttachments().length - visibleImageAttachments().length} lagi
                     </text>
                   </box>
                 </Show>
@@ -2144,7 +2144,7 @@ export function Prompt(props: PromptProps) {
                   <Match when={move.pendingNew()}>
                     <box paddingLeft={3} height={1} minHeight={0} flexShrink={1}>
                       <text fg={theme.hue.accent[500]} wrapMode="none" truncate>
-                        (new worktree)
+                        (worktree baru)
                       </text>
                     </box>
                   </Match>
@@ -2207,7 +2207,7 @@ export function Prompt(props: PromptProps) {
               absolute: item.directory,
               destructive: {
                 id: item.directory,
-                confirm: "Press ctrl+d to confirm",
+                confirm: "Tekan ctrl+d untuk konfirmasi",
                 run: () => directoryRecents.remove(projectID, item.directory),
               },
             }

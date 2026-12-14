@@ -63,10 +63,10 @@ async function interrupt(input: { content: unknown[]; draft?: string }) {
       return response
     },
   })
-  await waitForHighlightedFrame(app, (frame) => frame.includes(ask.text) && frame.includes("interrupt"))
+  await waitForHighlightedFrame(app, (frame) => frame.includes(ask.text) && frame.includes("hentikan"))
   if (input.draft) await app.mockInput.typeText(input.draft)
   app.mockInput.pressEscape()
-  await app.waitForFrame((frame) => frame.includes("again to interrupt"))
+  await app.waitForFrame((frame) => frame.includes("lagi untuk hentikan"))
   app.mockInput.pressEscape()
   return Object.assign(app, { calls })
 }

@@ -29,7 +29,7 @@ export function usePromptMove(input: { projectID: () => string | undefined; sess
 
   async function create(name: string) {
     setCreating(true)
-    setProgress("Creating worktree")
+    setProgress("Membuat worktree")
     try {
       const sessionID = input.sessionID()
       const session = sessionID ? await resolveSession(sessionID) : undefined
@@ -50,7 +50,7 @@ export function usePromptMove(input: { projectID: () => string | undefined; sess
       // optimistic session without its project until the create request echoes.
       await data.location.syncInfo({ directory })
 
-      setProgress("Creating session")
+      setProgress("Membuat sesi")
       return directory
     } catch (err) {
       setDestination(undefined)
@@ -144,7 +144,7 @@ export function usePromptMove(input: { projectID: () => string | undefined; sess
   }
 
   function startSubmit() {
-    if (progress()) setProgress("Submitting prompt")
+    if (progress()) setProgress("Mengirim prompt")
   }
 
   function finishSubmit() {

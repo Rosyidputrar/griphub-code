@@ -21,22 +21,22 @@ export function keepMediaItems(previous: readonly MediaItem[], next: readonly Me
   return items.length === previous.length && items.every((item, index) => item === previous[index]) ? previous : items
 }
 
-/** The widths of the tiles a strip shows in `width` cells: all that fit, beside "+N more" while some are hidden. */
+/** The widths of the tiles a strip shows in `width` cells: all that fit, beside "+N lagi" while some are hidden. */
 export function stripTiles(items: readonly MediaItem[], width: number, height: number) {
   // Square images and 16:9 videos, with cells twice as tall as wide, each followed by a one-cell gap.
   const widths = items.map((item) => Math.round(height * (item.kind === "video" ? 32 / 9 : 2)))
   let used = -1
   const ends = widths.map((tile) => (used += tile + 1))
   if (used <= width) return widths
-  const reserve = `+${items.length} more`.length + 3
+  const reserve = `+${items.length} lagi`.length + 3
   const hidden = ends.findIndex((end) => end + reserve > width)
-  // At least one shows; a lone tile that does not fit shrinks to the space beside the "+N more" tile.
+  // At least one shows; a lone tile that does not fit shrinks to the space beside the "+N lagi" tile.
   const count = Math.max(1, hidden)
   const room = Math.max(4, width - (count < items.length ? reserve : 0))
   return widths.slice(0, count).map((tile) => Math.min(room, tile))
 }
 
-/** A row of media tiles. "+N more" opens the first hidden item. `onOpen` receives the opened item's index in `items`. */
+/** A row of media tiles. "+N lagi" opens the first hidden item. `onOpen` receives the opened item's index in `items`. */
 export function MediaStrip(props: {
   items: readonly MediaItem[]
   width: number
@@ -47,7 +47,7 @@ export function MediaStrip(props: {
   const tiles = createMemo(() => stripTiles(props.items, props.width, props.height))
   const count = () => tiles().length
   const moreClick = createMediaClick(() => props.onOpen(count()))
-  const more = () => `+${props.items.length - count()} more`
+  const more = () => `+${props.items.length - count()} lagi`
 
   return (
     <box flexDirection="row" flexShrink={0} gap={1}>

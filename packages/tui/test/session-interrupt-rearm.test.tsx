@@ -37,11 +37,11 @@ test("an escape armed during one run does not interrupt the next run", async () 
       }
     },
   })
-  await waitForHighlightedFrame(app, (frame) => frame.includes(ask.text) && frame.includes("interrupt"))
+  await waitForHighlightedFrame(app, (frame) => frame.includes(ask.text) && frame.includes("hentikan"))
 
   // One escape arms the interrupt, then the run ends on its own and the next one starts.
   app.mockInput.pressEscape()
-  await app.waitForFrame((frame) => frame.includes("again to interrupt"))
+  await app.waitForFrame((frame) => frame.includes("lagi untuk hentikan"))
   app.events.emit({
     id: "evt_1",
     created: 1,
@@ -49,7 +49,7 @@ test("an escape armed during one run does not interrupt the next run", async () 
     durable: { aggregateID: session.id, seq: 1, version: 1 },
     data: { sessionID: session.id },
   })
-  await app.waitForFrame((frame) => !frame.includes("again to interrupt"))
+  await app.waitForFrame((frame) => !frame.includes("lagi untuk hentikan"))
   app.events.emit({
     id: "evt_2",
     created: 2,
@@ -57,12 +57,12 @@ test("an escape armed during one run does not interrupt the next run", async () 
     durable: { aggregateID: session.id, seq: 2, version: 1 },
     data: { sessionID: session.id },
   })
-  await app.waitForFrame((frame) => frame.includes("esc interrupt") || frame.includes("again to interrupt"))
+  await app.waitForFrame((frame) => frame.includes("esc hentikan") || frame.includes("lagi untuk hentikan"))
 
   // The new run starts unarmed: one escape only arms it, and a second one interrupts.
-  expect(app.captureCharFrame()).not.toContain("again to interrupt")
+  expect(app.captureCharFrame()).not.toContain("lagi untuk hentikan")
   app.mockInput.pressEscape()
-  await app.waitForFrame((frame) => frame.includes("again to interrupt"))
+  await app.waitForFrame((frame) => frame.includes("lagi untuk hentikan"))
   expect(interrupts).toBe(0)
   app.mockInput.pressEscape()
   await app.waitForFrame(() => interrupts === 1)

@@ -19,7 +19,7 @@ const inside = (box: Renderable, at: { x: number; y: number }) =>
   at.x >= box.x && at.x < box.x + box.width && at.y >= box.y && at.y < box.y + box.height
 const cell = (box: Renderable, x: number, y: number) => ({ x: box.x + (x % box.width), y: box.y + (y % box.height) })
 
-test("a strip shows every tile when all fit, else the most that fit beside +N more, and at least one", () =>
+test("a strip shows every tile when all fit, else the most that fit beside +N lagi, and at least one", () =>
   FastCheck.assert(
     // The width is short of the tiles' by `cut` cells, most often near where tiles start to hide.
     FastCheck.property(kinds, FastCheck.integer({ min: -3, max: 200 }), heights, (kinds, cut, height) => {
@@ -28,8 +28,8 @@ test("a strip shows every tile when all fit, else the most that fit beside +N mo
       const width = Math.max(0, row(natural) - cut)
       const shown = stripTiles(items, width, height)
       if (row(natural) <= width) return void expect(shown).toEqual(natural)
-      // "+N more" for every item, a cell of padding each side, and its gap. Only a lone tile shrinks, to 4 cells.
-      const more = items.length > 1 ? `+${items.length} more`.length + 3 : 0
+      // "+N lagi" for every item, a cell of padding each side, and its gap. Only a lone tile shrinks, to 4 cells.
+      const more = items.length > 1 ? `+${items.length} lagi`.length + 3 : 0
       expect(shown.length).toBeGreaterThan(0)
       expect(shown.slice(1)).toEqual(natural.slice(1, shown.length))
       if (shown.length > 1 || shown[0]! > 4) expect(row(shown) + more).toBeLessThanOrEqual(width)
@@ -49,7 +49,7 @@ test("a strip accounts for every item, and a left press and release within one t
       <text>selectable words below the strip</text>
     </box>
   ))
-  // Each step moves to a cell of the tile or "+N more" at `aim`, the text at -1, or x, y from 10 on, and acts there.
+  // Each step moves to a cell of the tile or "+N lagi" at `aim`, the text at -1, or x, y from 10 on, and acts there.
   const act = FastCheck.constantFrom("move", "press", "right", "release", "click", "select")
   const step = FastCheck.tuple(act, FastCheck.integer({ min: -2, max: 12 }), FastCheck.nat(64), FastCheck.nat(5))
   const size = FastCheck.tuple(FastCheck.integer({ min: 4, max: 48 }), FastCheck.integer({ min: 1, max: 4 }))
@@ -62,7 +62,7 @@ test("a strip accounts for every item, and a left press and release within one t
       const [strip, text] = host.find("page")!.getChildren()
       // Empty `For` and `Show` leave placeholders beside the tiles.
       const tiles = strip!.getChildren().filter((node) => node instanceof BoxRenderable)
-      const hidden = Number(/\+(\d+) more/.exec(host.frame())?.[1] ?? 0)
+      const hidden = Number(/\+(\d+) lagi/.exec(host.frame())?.[1] ?? 0)
       const count = tiles.length - Math.sign(hidden)
       expect(count + hidden).toBe(kinds.length)
       expect(tiles.slice(0, count).map((tile) => tile.width)).toEqual(stripTiles(blank(kinds), width, height))
