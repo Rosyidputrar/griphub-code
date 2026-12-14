@@ -188,7 +188,9 @@ export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?
             >
               {state() === "up" ? "● up" : "○ down"}
             </span>
-            {balance() ? ` · saldo ${balance()}` : ""}
+            {balance() ? ` · saldo ` : ""}
+            {/* The theme has no money role yet, so money maps to the warning hue until it does. */}
+            {balance() ? <span style={{ fg: theme.text.feedback.warning.base }}>{balance()}</span> : ""}
             {props.model ? ` · ${props.model}` : ""}
             {props.effort ? ` · ${props.effort}` : ""}
           </text>

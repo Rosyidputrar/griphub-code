@@ -11,7 +11,7 @@ export function OnboardingHint(props: { connected: boolean; loaded: boolean; com
     <Show when={!props.connected && props.loaded}>
       <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
         <box width="100%" maxWidth={measureFor(dimensions().width)} flexDirection="column" flexShrink={0}>
-          <text fg={theme.text.feedback.info.base}>Hubungkan GripHub</text>
+          <text fg={theme.text.base}>Hubungkan GripHub</text>
           <Show
             when={props.compact}
             fallback={

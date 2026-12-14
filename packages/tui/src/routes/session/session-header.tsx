@@ -50,7 +50,7 @@ export function SessionHeader(props: { model?: string; effort?: string; used?: n
     if (props.model) {
       list.push(
         <>
-          <span style={{ fg: theme.text.feedback.success.base }}>●</span>
+          <span style={{ fg: theme.text.action.primary.selected }}>●</span>
           <span style={{ fg: theme.text.base }}> {props.model}</span>
         </>,
       )

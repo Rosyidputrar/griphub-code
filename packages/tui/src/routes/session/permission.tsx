@@ -590,7 +590,7 @@ export function SessionQuestion<const T extends Record<string, string>>(props: {
                 <text
                   fg={option === store.selected ? theme.text.action.primary.focused : theme.text.action.primary.base}
                 >
-                  {props.options[option]}
+                  {`${option === store.selected ? "▌" : " "}${props.options[option]}`}
                 </text>
               </box>
             )}
