@@ -79,10 +79,10 @@ function storedView(value: unknown): DiffView | undefined {
 }
 
 const DIFF_SOURCES = {
-  branch: { label: "Semua", description: "Branch + local changes" },
-  committed: { label: "Ter-commit", description: "Branch commits only" },
-  working: { label: "Belum di-commit", description: "Local changes only" },
-  turn: { label: "Turn terakhir", description: "Latest session turn" },
+  branch: { label: "Semua", description: "Branch + perubahan lokal" },
+  committed: { label: "Ter-commit", description: "Hanya commit branch" },
+  working: { label: "Belum di-commit", description: "Hanya perubahan lokal" },
+  turn: { label: "Turn terakhir", description: "Turn sesi terakhir" },
 } satisfies Record<DiffMode, { label: string; description: string }>
 
 // The chooser pads labels to one column so every description starts at the same x.
@@ -186,12 +186,12 @@ function DiffViewer(props: {
   }
   const result = () => (diff.error || diff.loading ? undefined : diff())
   const sourceDetail = () => {
-    if (mode() === "turn") return diff.error ? "Diff unavailable" : undefined
+    if (mode() === "turn") return diff.error ? "Diff tidak tersedia" : undefined
     if (mode() === "working") return "vs HEAD"
-    if (diff.error) return "Base or diff unavailable"
-    if (!result()) return "Resolving diff…"
+    if (diff.error) return "Base atau diff tidak tersedia"
+    if (!result()) return "Menyiapkan diff…"
     const base = result()?.base
-    if (!base) return "Base not reported"
+    if (!base) return "Base tidak dilaporkan"
     return `vs ${base.name}`
   }
   return (
@@ -275,24 +275,24 @@ function DiffBaseDialog(props: {
     <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
       <text fg={branches.error ? theme.text.feedback.error.base : theme.text.muted}>
         {branches.loading
-          ? "Loading branches…"
+          ? "Memuat branch…"
           : branches.error
-            ? "Could not load branches. Reopen the picker to try again."
-            : "No branches found"}
+            ? "Gagal memuat branch. Buka ulang pemilih untuk mencoba lagi."
+            : "Tidak ada branch ditemukan"}
       </text>
     </box>
   )
 
   return (
     <DialogSelect
-      title="Base branch"
-      placeholder="Search local and remote branches"
+      title="Branch base"
+      placeholder="Cari branch lokal dan remote"
       skipFilter
       current={props.current?.replace(/^refs\/(heads|remotes)\//, "")}
       onFilter={setSearch}
       emptyView={<Empty />}
       noMatchView={<Empty />}
-      footer={<text fg={theme.text.muted}>Remembered until the TUI exits</text>}
+      footer={<text fg={theme.text.muted}>Diingat hingga TUI ditutup</text>}
       options={(branches.loading || branches.error ? [] : (branches()?.data ?? [])).map((name) => ({
         title: name,
         value: name,
@@ -592,13 +592,13 @@ export function DiffViewerContent(props: {
   const commands: KeymapCommand[] = [
     {
       id: "diff.close",
-      title: "Close diff viewer",
+      title: "Tutup diff viewer",
       group: "VCS",
       run: close,
     },
     {
       id: "diff.down",
-      title: "Move diff viewer down",
+      title: "Geser diff viewer ke bawah",
       group: "VCS",
       run() {
         clearPatchSelection()
@@ -607,7 +607,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.up",
-      title: "Move diff viewer up",
+      title: "Geser diff viewer ke atas",
       group: "VCS",
       run() {
         clearPatchSelection()
@@ -616,31 +616,31 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.page.down",
-      title: "Page diff viewer down",
+      title: "Halaman diff viewer ke bawah",
       group: "VCS",
       run: () => scrollPage(1, 1),
     },
     {
       id: "diff.page.up",
-      title: "Page diff viewer up",
+      title: "Halaman diff viewer ke atas",
       group: "VCS",
       run: () => scrollPage(-1, 1),
     },
     {
       id: "diff.half_page.down",
-      title: "Scroll down half a page",
+      title: "Gulir ke bawah setengah halaman",
       group: "VCS",
       run: () => scrollPage(1, 2),
     },
     {
       id: "diff.half_page.up",
-      title: "Scroll up half a page",
+      title: "Gulir ke atas setengah halaman",
       group: "VCS",
       run: () => scrollPage(-1, 2),
     },
     {
       id: "diff.first",
-      title: "Go to the start of the diff",
+      title: "Ke awal diff",
       group: "VCS",
       run() {
         clearPatchSelection()
@@ -649,7 +649,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.last",
-      title: "Go to the end of the diff",
+      title: "Ke akhir diff",
       group: "VCS",
       run() {
         clearPatchSelection()
@@ -658,7 +658,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.next_hunk",
-      title: "Jump to next diff hunk",
+      title: "Lompat ke hunk diff berikutnya",
       group: "VCS",
       run() {
         jumpRelativeHunk(1)
@@ -666,7 +666,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.previous_hunk",
-      title: "Jump to previous diff hunk",
+      title: "Lompat ke hunk diff sebelumnya",
       group: "VCS",
       run() {
         jumpRelativeHunk(-1)
@@ -674,7 +674,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.next_file",
-      title: "Jump to next diff file",
+      title: "Lompat ke file diff berikutnya",
       group: "VCS",
       run() {
         jumpRelativePatchFile(1)
@@ -682,7 +682,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.previous_file",
-      title: "Jump to previous diff file",
+      title: "Lompat ke file diff sebelumnya",
       group: "VCS",
       run() {
         jumpRelativePatchFile(-1)
@@ -690,7 +690,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.mark_reviewed",
-      title: "Toggle selected diff file reviewed",
+      title: "Tandai file diff terpilih sebagai ditinjau",
       group: "VCS",
       run() {
         const fileIndex = selectedFileIndex() ?? currentPatchFileIndex()
@@ -700,7 +700,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.toggle_file_tree",
-      title: "Toggle diff viewer file tree",
+      title: "Alihkan pohon file diff viewer",
       group: "VCS",
       enabled: () => !compact(),
       run() {
@@ -712,7 +712,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.single_patch",
-      title: "Toggle single patch view",
+      title: "Alihkan tampilan patch tunggal",
       group: "VCS",
       run() {
         setSelectedHunk(undefined)
@@ -734,7 +734,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.switch_source",
-      title: "Switch diff viewer source",
+      title: "Ganti sumber diff viewer",
       group: "VCS",
       run() {
         openSwitchDiffDialog()
@@ -742,7 +742,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.toggle_view",
-      title: "Toggle diff viewer split or unified view",
+      title: "Alihkan tampilan split atau unified diff viewer",
       group: "VCS",
       run() {
         if (!splitAvailable()) return
@@ -754,7 +754,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.toggle_fullscreen",
-      title: "Toggle diff viewer full screen",
+      title: "Alihkan diff viewer layar penuh",
       group: "VCS",
       enabled: () => props.panel !== undefined,
       run: () => {
@@ -769,7 +769,7 @@ export function DiffViewerContent(props: {
     },
     {
       id: "diff.help",
-      title: "Show more diff viewer shortcuts",
+      title: "Tampilkan pintasan diff viewer lainnya",
       group: "VCS",
       run() {
         openHelpDialog()
@@ -778,7 +778,7 @@ export function DiffViewerContent(props: {
     // Specific diff bindings take precedence over app.exit's Ctrl+D binding.
     {
       id: "app.exit",
-      title: "Close diff viewer",
+      title: "Tutup diff viewer",
       group: "VCS",
       run: close,
     },
@@ -787,7 +787,7 @@ export function DiffViewerContent(props: {
   const openSwitchDiffDialog = () => {
     dialog.show(() => (
       <DialogSelect<DiffMode | "base">
-        title="Diff source"
+        title="Sumber diff"
         skipFilter={true}
         renderFilter={false}
         current={mode()}
@@ -808,7 +808,7 @@ export function DiffViewerContent(props: {
                   title: "Base",
                   titleView: "Base".padEnd(SOURCE_LABEL_WIDTH),
                   value: "base" as const,
-                  description: props.sourceBase?.name ?? "Choose…",
+                  description: props.sourceBase?.name ?? "Pilih…",
                   onSelect: props.onChooseBase,
                 },
               ]
@@ -848,7 +848,7 @@ export function DiffViewerContent(props: {
         >
           {props.compact ? "?" : shortcut()}
           <Show when={!props.compact}>
-            <span style={props.muted ? {} : { fg: theme.text.muted }}> {props.label ?? "help"}</span>
+            <span style={props.muted ? {} : { fg: theme.text.muted }}> {props.label ?? "bantuan"}</span>
           </Show>
         </text>
       )}
@@ -916,7 +916,7 @@ export function DiffViewerContent(props: {
             <box flexGrow={1} padding={2} paddingTop={compact() ? 1 : 2}>
               <text fg={theme.text.feedback.error.base}>
                 {!props.sourceBase && needsBase(mode())
-                  ? "Gagal memuat diff. Pilih base branch dari Diff source, atau pilih Belum di-commit."
+                  ? "Gagal memuat diff. Pilih branch base dari Sumber diff, atau pilih Belum di-commit."
                   : "Gagal memuat diff. Buka ulang diff viewer untuk mencoba lagi."}
               </text>
             </box>
@@ -924,7 +924,7 @@ export function DiffViewerContent(props: {
           <Match when={!props.loading && props.unavailable}>
             <box flexGrow={1} padding={2} paddingTop={compact() ? 1 : 2}>
               <text fg={theme.text.muted}>
-                Committed comparison unavailable without base metadata. Choose a base branch from Diff source.
+                Perbandingan ter-commit tidak tersedia tanpa metadata base. Pilih branch base dari Sumber diff.
               </text>
             </box>
           </Match>
@@ -1071,10 +1071,10 @@ export function DiffViewerContent(props: {
                                   >
                                     <text fg={theme.text.muted}>
                                       {mode() === "committed" && image()
-                                        ? "Committed image preview unavailable. The working-tree image is not shown."
+                                        ? "Pratinjau gambar ter-commit tidak tersedia. Gambar working tree tidak ditampilkan."
                                         : entry.file.status === "deleted" && image()
-                                          ? "Deleted image. The previous revision is not available for preview."
-                                          : "No patch available for this file."}
+                                          ? "Gambar terhapus. Revisi sebelumnya tidak tersedia untuk pratinjau."
+                                          : "Tidak ada patch untuk file ini."}
                                     </text>
                                   </box>
                                 }
@@ -1162,10 +1162,10 @@ export function DiffViewerContent(props: {
             >
               {/* Without a prompt beside the viewer, closing is the way back to the session. */}
               <span>{props.context.keymap.shortcuts(docked() ? "pane.focus.left" : "diff.close")[0] ?? ""}</span>
-              <span style={focused() ? { fg: theme.text.muted } : {}}>{docked() ? " focus prompt" : " close"}</span>
+              <span style={focused() ? { fg: theme.text.muted } : {}}>{docked() ? " fokus prompt" : " tutup"}</span>
             </text>
             <box flexShrink={0}>
-              <HelpShortcut label="see all" muted={!focused()} />
+              <HelpShortcut label="lihat semua" muted={!focused()} />
             </box>
           </box>
           <Show when={docked()}>
@@ -1229,38 +1229,38 @@ function DiffViewerHelpDialog(props: { context: Plugin.Context; single: boolean;
         .join(" / ")
   const groups = [
     {
-      title: "Review",
+      title: "Tinjau",
       rows: [
-        { shortcut: () => props.context.keymap.shortcuts("diff.next_file").join(" / "), label: "Next file" },
-        { shortcut: () => props.context.keymap.shortcuts("diff.previous_file").join(" / "), label: "Previous file" },
+        { shortcut: () => props.context.keymap.shortcuts("diff.next_file").join(" / "), label: "File berikutnya" },
+        { shortcut: () => props.context.keymap.shortcuts("diff.previous_file").join(" / "), label: "File sebelumnya" },
         {
           shortcut: shortcut("diff.mark_reviewed"),
-          label: props.single ? "Review + next / reopen" : "Review + collapse / reopen",
+          label: props.single ? "Tinjau + berikutnya / buka lagi" : "Tinjau + lipat / buka lagi",
         },
-        { shortcut: shortcut("diff.next_hunk", "diff.previous_hunk"), label: "Next / previous change" },
-        { shortcut: () => "right-click", label: "File menu (heading or tree)" },
+        { shortcut: shortcut("diff.next_hunk", "diff.previous_hunk"), label: "Perubahan berikutnya / sebelumnya" },
+        { shortcut: () => "klik kanan", label: "Menu file (header atau tree)" },
       ],
     },
     {
-      title: "Scroll",
+      title: "Gulir",
       rows: [
-        { shortcut: shortcut("diff.down", "diff.up"), label: "Down / up" },
-        { shortcut: shortcut("diff.half_page.down", "diff.half_page.up"), label: "Half page down / up" },
-        { shortcut: shortcut("diff.page.down", "diff.page.up"), label: "Page down / up" },
-        { shortcut: shortcut("diff.first", "diff.last"), label: "First / last" },
+        { shortcut: shortcut("diff.down", "diff.up"), label: "Bawah / atas" },
+        { shortcut: shortcut("diff.half_page.down", "diff.half_page.up"), label: "Setengah halaman bawah / atas" },
+        { shortcut: shortcut("diff.page.down", "diff.page.up"), label: "Halaman bawah / atas" },
+        { shortcut: shortcut("diff.first", "diff.last"), label: "Awal / akhir" },
       ],
     },
     {
-      title: "View",
+      title: "Tampilan",
       rows: [
         { shortcut: shortcut("diff.toggle_view"), label: "Split / unified" },
-        { shortcut: shortcut("diff.single_patch"), label: "All files / single file" },
-        ...(props.tree ? [{ shortcut: shortcut("diff.toggle_file_tree"), label: "Show / hide file tree" }] : []),
-        { shortcut: shortcut("diff.switch_source"), label: "Switch diff source" },
+        { shortcut: shortcut("diff.single_patch"), label: "Semua file / satu file" },
+        ...(props.tree ? [{ shortcut: shortcut("diff.toggle_file_tree"), label: "Tampilkan / sembunyikan pohon file" }] : []),
+        { shortcut: shortcut("diff.switch_source"), label: "Ganti sumber diff" },
         ...(props.fullscreen
-          ? [{ shortcut: shortcut("diff.toggle_fullscreen"), label: "Full screen / split view" }]
+          ? [{ shortcut: shortcut("diff.toggle_fullscreen"), label: "Layar penuh / tampilan split" }]
           : []),
-        { shortcut: () => props.context.keymap.shortcuts("diff.close").join(" / "), label: "Close diff viewer" },
+        { shortcut: () => props.context.keymap.shortcuts("diff.close").join(" / "), label: "Tutup diff viewer" },
       ],
     },
   ]
@@ -1268,7 +1268,7 @@ function DiffViewerHelpDialog(props: { context: Plugin.Context; single: boolean;
   return (
     <DialogLayout
       header={
-        <DialogHeader title="Diff shortcuts" closeLabel="esc close" onClose={() => props.context.ui.dialog.clear()} />
+        <DialogHeader title="Pintasan diff" closeLabel="esc tutup" onClose={() => props.context.ui.dialog.clear()} />
       }
     >
       <scrollbox
@@ -1295,7 +1295,7 @@ function DiffViewerHelpDialog(props: { context: Plugin.Context; single: boolean;
                   {(row) => (
                     <box flexDirection="row" gap={2}>
                       <text fg={theme.text.base} width={17} flexShrink={0}>
-                        {row.shortcut() || "unbound"}
+                        {row.shortcut() || "tanpa pintasan"}
                       </text>
                       <text fg={theme.text.muted} flexGrow={1} minWidth={0}>
                         {row.label}
@@ -1319,7 +1319,7 @@ function Commands(props: { context: Plugin.Context }) {
     commands: [
       {
         id: "diff.open",
-        title: "Open diff viewer",
+        title: "Buka diff viewer",
         slash: { name: "diff" },
         group: "VCS",
         palette: true,

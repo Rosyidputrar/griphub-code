@@ -55,15 +55,15 @@ describe("DiffViewerFileTree", () => {
     ))
 
     expect(loading).not.toContain("Memuat diff…")
-    expect(loading).not.toContain("No files")
+    expect(loading).not.toContain("Tidak ada file")
     expect(failed).not.toContain("Failed to load diff")
-    expect(failed).not.toContain("No files")
-    expect(empty).toContain("No files")
+    expect(failed).not.toContain("Tidak ada file")
+    expect(empty).toContain("Tidak ada file")
     expect(
       empty
         .split("\n")
-        .find((line) => line.includes("No files"))
-        ?.indexOf("No files"),
+        .find((line) => line.includes("Tidak ada file"))
+        ?.indexOf("Tidak ada file"),
     ).toBe(2)
   })
 

@@ -236,7 +236,7 @@ test("the turn source diffs the session's last turn without resolving a base", a
   try {
     await chooseSource(viewer, 3)
     await viewer.app.waitForFrame((frame) => frame.includes("Turn terakhir") && frame.includes("const first"))
-    expect(viewer.app.captureCharFrame()).not.toContain("Base not reported")
+    expect(viewer.app.captureCharFrame()).not.toContain("Base tidak dilaporkan")
     expect(viewer.turnDiffRequests).toHaveLength(1)
     expect(viewer.turnDiffRequests[0].searchParams.get("context")).toBe("12")
     expect(viewer.turnDiffRequests[0].searchParams.has("from")).toBe(false)
@@ -279,8 +279,8 @@ test("an empty or failing turn diff uses the viewer's empty and error states", a
   const failing = await renderDiffViewer([], { source: "turn", fail: true })
   try {
     await failing.app.waitForFrame((frame) => frame.includes("Gagal memuat diff. Buka ulang diff viewer"))
-    expect(failing.app.captureCharFrame()).toContain("Turn terakhir · Diff unavailable")
-    expect(failing.app.captureCharFrame()).not.toContain("Pilih base branch")
+    expect(failing.app.captureCharFrame()).toContain("Turn terakhir · Diff tidak tersedia")
+    expect(failing.app.captureCharFrame()).not.toContain("Pilih branch base")
   } finally {
     failing.app.renderer.destroy()
   }
@@ -297,7 +297,7 @@ test("the turn source is unavailable outside a session and falls back to the bra
     })
     expect(viewer.turnDiffRequests).toHaveLength(0)
     viewer.app.mockInput.pressKey("d")
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff source"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Sumber diff"))
     expect(viewer.app.captureCharFrame()).not.toContain("Turn terakhir")
     expect(viewer.app.captureCharFrame()).toMatch(/Base\s+v2/)
   } finally {
@@ -330,27 +330,36 @@ test.each([50, 160])(
       expect(viewer.app.captureCharFrame()).not.toContain("ditinjau")
       expect(viewer.vcsDiffInput()).toMatchObject({ base: "refs/remotes/origin/release" })
       await viewer.app.mockMouse.click(source.x, source.y)
-      await viewer.app.waitForFrame((frame) => frame.includes("Diff source"))
+      await viewer.app.waitForFrame((frame) => frame.includes("Sumber diff"))
       expect(viewer.app.captureCharFrame()).toMatch(/Base\s+release/)
       const rows = viewer.app.captureCharFrame().split("\n")
-      const first = rows.findIndex((row) => row.includes("Branch + local changes"))
-      expect(rows[first]).toMatch(/Semua\s+Branch \+ local changes/)
-      expect(rows[first + 1]).toMatch(/Ter-commit\s+Branch commits only/)
-      expect(rows[first + 2]).toMatch(/Belum di-commit\s+Local changes only/)
-      expect(rows[first + 3]).toMatch(/Turn terakhir\s+Latest session turn/)
+      const narrow = width < 88
+      const branch = narrow ? "Branch +" : "Branch + perubahan lokal"
+      const committed = narrow ? "Hanya commit" : "Hanya commit branch"
+      const working = narrow ? "Hanya perubahan" : "Hanya perubahan lokal"
+      const turn = narrow ? "Turn sesi" : "Turn sesi terakhir"
+      const first = rows.findIndex((row) => row.includes(branch))
+      expect(rows[first]).toContain("Semua")
+      expect(rows[first]).toContain(branch)
+      expect(rows[first + 1]).toContain("Ter-commit")
+      expect(rows[first + 1]).toContain(committed)
+      expect(rows[first + 2]).toContain("Belum di-commit")
+      expect(rows[first + 2]).toContain(working)
+      expect(rows[first + 3]).toContain("Turn terakhir")
+      expect(rows[first + 3]).toContain(turn)
       expect(rows[first + 4]).toMatch(/Base\s+release/)
-      expect(rows[first + 1].indexOf("Branch commits only")).toBe(rows[first].indexOf("Branch + local changes"))
-      expect(rows[first + 2].indexOf("Local changes only")).toBe(rows[first].indexOf("Branch + local changes"))
-      expect(rows[first + 3].indexOf("Latest session turn")).toBe(rows[first].indexOf("Branch + local changes"))
+      expect(rows[first + 1].indexOf(committed)).toBe(rows[first].indexOf(branch))
+      expect(rows[first + 2].indexOf(working)).toBe(rows[first].indexOf(branch))
+      expect(rows[first + 3].indexOf(turn)).toBe(rows[first].indexOf(branch))
       viewer.app.mockInput.pressEscape()
-      await viewer.app.waitForFrame((frame) => !frame.includes("Diff source"))
+      await viewer.app.waitForFrame((frame) => !frame.includes("Sumber diff"))
       viewer.commands.get("diff.mark_reviewed")!.run()
       await viewer.app.flush()
       expect(viewer.app.captureCharFrame().split("\n")[header.y]).toMatch(/Semua · vs release\s+1\/1/)
       await chooseSource(viewer, 2)
       await viewer.app.waitForFrame((frame) => frame.includes("Belum di-commit · vs HEAD"))
       viewer.app.mockInput.pressKey("d")
-      await viewer.app.waitForFrame((frame) => frame.includes("Diff source"))
+      await viewer.app.waitForFrame((frame) => frame.includes("Sumber diff"))
       expect(viewer.app.captureCharFrame()).toMatch(/Base\s+release/)
       expect(viewer.app.captureCharFrame()).not.toMatch(/Base\s+HEAD/)
       expect(viewer.baseRequests).toHaveLength(1)
@@ -397,9 +406,9 @@ test("opening the source chooser from initial Uncommitted does not resolve a bra
   const viewer = await renderDiffViewer(hunkDiff, { source: "working", height: 30 })
   try {
     viewer.app.mockInput.pressKey("d")
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff source"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Sumber diff"))
     expect(viewer.app.captureCharFrame()).toContain("Belum di-commit · vs HEAD")
-    expect(viewer.app.captureCharFrame()).toMatch(/Base\s+Choose…/)
+    expect(viewer.app.captureCharFrame()).toMatch(/Base\s+Pilih…/)
     expect(viewer.baseRequests).toHaveLength(0)
     expect(viewer.diffRequests).toHaveLength(1)
   } finally {
@@ -416,7 +425,7 @@ test.each(["branch", "committed", "working"] as const)(
       await viewer.app.flush()
       expect(viewer.app.captureCharFrame()).toContain("1/1")
       await chooseSource(viewer, 4)
-      await viewer.app.waitForFrame((frame) => frame.includes("Base branch") && frame.includes("origin/release"))
+      await viewer.app.waitForFrame((frame) => frame.includes("Branch base") && frame.includes("origin/release"))
       expect(viewer.app.captureCharFrame()).toMatch(/●\s+v2/)
       expect(viewer.branchesRequests[0].searchParams.get("location[directory]")).toBe("/repo/session")
       expect(viewer.branchesRequests[0].searchParams.get("limit")).toBe("100")
@@ -428,7 +437,7 @@ test.each(["branch", "committed", "working"] as const)(
       await viewer.app.waitFor(() => viewer.branchesRequests.at(-1)?.searchParams.get("search") === "origin/release")
       await viewer.app.waitForFrame((frame) => frame.includes("origin/release") && !frame.includes("Loading branches"))
       viewer.app.mockInput.pressEnter()
-      await viewer.app.waitForFrame((frame) => !frame.includes("Base branch") && frame.includes("src/file.txt"))
+      await viewer.app.waitForFrame((frame) => !frame.includes("Branch base") && frame.includes("src/file.txt"))
       expect(viewer.mutationRequests).toHaveLength(0)
       expect(viewer.vcsDiffInput()).toEqual({
         location: session.location,
@@ -470,11 +479,11 @@ test.each(["branch", "committed"] as const)("an ambiguous base never requests a 
         : json({ message: "choose a base" }, { status: 503 }),
   })
   try {
-    expect(viewer.app.captureCharFrame()).toContain("Pilih base branch")
+    expect(viewer.app.captureCharFrame()).toContain("Pilih branch base")
     expect(viewer.app.captureCharFrame()).not.toContain("Tidak ada perubahan")
     expect(viewer.diffRequests).toHaveLength(0)
     await chooseSource(viewer, 4)
-    await viewer.app.waitForFrame((frame) => frame.includes("Base branch") && frame.includes("origin/release"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Branch base") && frame.includes("origin/release"))
     viewer.app.mockInput.pressKey("HOME")
     viewer.app.mockInput.pressArrow("down")
     viewer.app.mockInput.pressEnter()
@@ -494,7 +503,7 @@ test("base and scope choices survive reopening but not a new TUI instance", asyn
     await viewer.app.waitForFrame((frame) => frame.includes("origin/release"))
     viewer.app.mockInput.pressArrow("down")
     viewer.app.mockInput.pressEnter()
-    await viewer.app.waitForFrame((frame) => !frame.includes("Base branch"))
+    await viewer.app.waitForFrame((frame) => !frame.includes("Branch base"))
     await chooseSource(viewer, 1)
     await viewer.app.waitForFrame((frame) => frame.includes("Ter-commit · vs release") && frame.includes("const first"))
     viewer.commands.get("diff.close")!.run()
@@ -555,7 +564,7 @@ test("an invalid comparison reports an error and allows another base choice", as
     await viewer.app.waitForFrame((frame) => frame.includes("origin/release"))
     viewer.app.mockInput.pressArrow("down")
     viewer.app.mockInput.pressEnter()
-    await viewer.app.waitForFrame((frame) => frame.includes("Base or diff unavailable"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Base atau diff tidak tersedia"))
     expect(viewer.app.captureCharFrame()).not.toContain("Tidak ada perubahan")
     await chooseSource(viewer, 4)
     await viewer.app.waitForFrame((frame) => frame.includes("origin/release"))
@@ -577,7 +586,7 @@ test("base search failures are visible without changing the diff", async () => {
   })
   try {
     await chooseSource(viewer, 4)
-    await viewer.app.waitForFrame((frame) => frame.includes("Could not load branches"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Gagal memuat branch"))
     expect(viewer.app.captureCharFrame()).toContain("Semua · vs v2")
     expect(viewer.mutationRequests).toHaveLength(0)
     expect(viewer.diffRequests).toHaveLength(1)
@@ -610,7 +619,7 @@ test("a late base lookup cannot overwrite an in-memory base choice", async () =>
     await viewer.app.waitForFrame((frame) => frame.includes("Ter-commit · vs release"))
     expect(viewer.vcsDiffInput()).toMatchObject({ mode: "committed", base: "release" })
     viewer.app.mockInput.pressKey("d")
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff source"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Sumber diff"))
     expect(viewer.app.captureCharFrame()).toMatch(/Base\s+release/)
   } finally {
     pending.resolve(json({ location: session.location, data: baseFixture }))
@@ -628,10 +637,10 @@ test("dismissing the base picker leaves the comparison unchanged", async () => {
     await viewer.app.waitForFrame((frame) => frame.includes("origin/release"))
     viewer.app.mockInput.pressArrow("down")
     viewer.app.mockInput.pressEscape()
-    await viewer.app.waitForFrame((frame) => !frame.includes("Base branch"))
+    await viewer.app.waitForFrame((frame) => !frame.includes("Branch base"))
     viewer.app.mockInput.pressKey("d")
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff source"))
-    expect(viewer.app.captureCharFrame()).toContain("Diff source")
+    await viewer.app.waitForFrame((frame) => frame.includes("Sumber diff"))
+    expect(viewer.app.captureCharFrame()).toContain("Sumber diff")
     expect(viewer.app.captureCharFrame()).toContain("Semua · vs v2")
     expect(viewer.diffRequests).toHaveLength(1)
   } finally {
@@ -648,7 +657,7 @@ test("the base picker remembers its captured location without refreshing a moved
     await viewer.app.flush()
     viewer.app.mockInput.pressArrow("down")
     viewer.app.mockInput.pressEnter()
-    await viewer.app.waitForFrame((frame) => !frame.includes("Base branch"))
+    await viewer.app.waitForFrame((frame) => !frame.includes("Branch base"))
     expect(viewer.mutationRequests).toHaveLength(0)
     expect(viewer.vcsDiffInput()).toMatchObject({ location: { directory: "/repo/moved" }, base: "refs/heads/v2" })
     expect(viewer.diffRequests).toHaveLength(2)
@@ -681,14 +690,14 @@ test("the remapped source chooser preserves its current selection marker", async
   try {
     viewer.app.mockInput.pressKey("d")
     await viewer.app.flush()
-    expect(viewer.app.captureCharFrame()).not.toContain("Diff source")
+    expect(viewer.app.captureCharFrame()).not.toContain("Sumber diff")
     await chooseSource(viewer, 1, "x")
     await viewer.app.waitForFrame((frame) => frame.includes("Ter-commit") && frame.includes("const first"))
     viewer.app.mockInput.pressKey("x")
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff source"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Sumber diff"))
     expect(viewer.app.captureCharFrame()).toMatch(/●\s+Ter-commit/)
-    expect(viewer.app.captureCharFrame()).toContain("Branch commits only")
-    expect(viewer.app.captureCharFrame()).toContain("Local changes only")
+    expect(viewer.app.captureCharFrame()).toContain("Hanya commit branch")
+    expect(viewer.app.captureCharFrame()).toContain("Hanya perubahan lokal")
     expect(viewer.app.captureCharFrame()).toMatch(/Base\s+v2/)
     expect(viewer.writes).toHaveLength(0)
   } finally {
@@ -790,20 +799,20 @@ test.each([false, true])(
     })
     try {
       expect(viewer.app.captureCharFrame()).toContain("Semua")
-      expect(viewer.app.captureCharFrame()).toContain("Base not reported")
+      expect(viewer.app.captureCharFrame()).toContain("Base tidak dilaporkan")
       expect(viewer.app.captureCharFrame()).toContain(changed ? "branch.txt" : "Tidak ada perubahan")
       expect(viewer.app.captureCharFrame()).not.toContain("dirty.txt")
       expect(viewer.app.captureCharFrame()).not.toContain("showing uncommitted")
       expect(viewer.vcsDiffInput()).toEqual({ location: session.location, mode: "branch", context: "12" })
       await chooseSource(viewer, 1)
-      await viewer.app.waitForFrame((frame) => frame.includes("Committed comparison unavailable"))
-      expect(viewer.app.captureCharFrame()).toContain("Base not reported")
+      await viewer.app.waitForFrame((frame) => frame.includes("Perbandingan ter-commit tidak tersedia"))
+      expect(viewer.app.captureCharFrame()).toContain("Base tidak dilaporkan")
       expect(viewer.app.captureCharFrame()).not.toContain("Tidak ada perubahan")
       expect(viewer.app.captureCharFrame()).not.toContain("branch.txt")
       expect(viewer.diffRequests).toHaveLength(1)
       await chooseSource(viewer, 2)
       await viewer.app.waitForFrame((frame) => frame.includes("dirty.txt"))
-      expect(viewer.app.captureCharFrame()).not.toContain("Base not reported")
+      expect(viewer.app.captureCharFrame()).not.toContain("Base tidak dilaporkan")
       expect(viewer.vcsDiffInput()).toEqual({ location: session.location, mode: "working", context: "12" })
       expect(viewer.diffRequests).toHaveLength(2)
       expect(viewer.baseRequests).toHaveLength(1)
@@ -862,9 +871,9 @@ test.each([undefined, "Binary files a/assets/preview.png and b/assets/preview.pn
       { source: "committed" },
     )
     try {
-      expect(viewer.app.captureCharFrame()).toContain("Committed image preview unavailable")
+      expect(viewer.app.captureCharFrame()).toContain("Pratinjau gambar ter-commit tidak tersedia")
       expect(viewer.imageReadInput()).toBeUndefined()
-      expect(viewer.app.captureCharFrame()).not.toContain("Working tree preview")
+      expect(viewer.app.captureCharFrame()).not.toContain("Pratinjau working tree")
     } finally {
       viewer.app.renderer.destroy()
     }
@@ -873,7 +882,7 @@ test.each([undefined, "Binary files a/assets/preview.png and b/assets/preview.pn
 
 async function chooseSource(viewer: Awaited<ReturnType<typeof renderDiffViewer>>, index: number, key = "d") {
   viewer.app.mockInput.pressKey(key)
-  await viewer.app.waitForFrame((frame) => /Diff source\s+esc/.test(frame))
+  await viewer.app.waitForFrame((frame) => /Sumber diff\s+esc/.test(frame))
   viewer.app.mockInput.pressKey("HOME")
   await viewer.app.flush()
   for (let i = 0; i < index; i++) {
@@ -881,7 +890,7 @@ async function chooseSource(viewer: Awaited<ReturnType<typeof renderDiffViewer>>
     await viewer.app.flush()
   }
   viewer.app.mockInput.pressEnter()
-  await viewer.app.waitForFrame((frame) => !/Diff source\s+esc/.test(frame))
+  await viewer.app.waitForFrame((frame) => !/Sumber diff\s+esc/.test(frame))
 }
 
 test("brackets navigate diff hunks", async () => {
@@ -1133,26 +1142,26 @@ test("the sidebar holds a compact help hint and the patch pane reaches the scree
     ).toBe(40)
     expect(viewer.app.captureCharFrame()).not.toContain("n/p files")
     expect(viewer.app.captureCharFrame()).not.toContain("tab focus")
-    expect(viewer.app.captureCharFrame()).toContain("? help")
+    expect(viewer.app.captureCharFrame()).toContain("? bantuan")
     expect(viewer.app.captureCharFrame()).not.toContain("next file")
     expect(viewer.app.captureCharFrame()).not.toContain("next hunk")
     expect(viewer.app.captureCharFrame()).not.toContain("half page")
     viewer.app.mockInput.pressTab()
     await viewer.app.renderOnce()
-    expect(viewer.app.captureCharFrame()).toContain("? help")
+    expect(viewer.app.captureCharFrame()).toContain("? bantuan")
 
     viewer.app.mockInput.pressKey("?")
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff shortcuts"))
-    expect(viewer.app.captureCharFrame()).toContain("Next file")
-    expect(viewer.app.captureCharFrame()).toContain("Half page")
+    await viewer.app.waitForFrame((frame) => frame.includes("Pintasan diff"))
+    expect(viewer.app.captureCharFrame()).toContain("File berikutnya")
+    expect(viewer.app.captureCharFrame()).toContain("Setengah halaman")
     expect(viewer.app.captureCharFrame()).toContain("Split / unified")
     expect(viewer.app.captureCharFrame()).toContain("alt+↓")
-    expect(viewer.app.captureCharFrame()).toContain("Review + collapse / reopen")
-    expect(viewer.app.captureCharFrame()).toContain("right-click")
+    expect(viewer.app.captureCharFrame()).toContain("Tinjau + lipat / buka lagi")
+    expect(viewer.app.captureCharFrame()).toContain("klik kanan")
     expect(viewer.app.captureCharFrame()).not.toContain("Focus files")
     expect(viewer.app.captureCharFrame()).not.toContain("Description")
     viewer.app.mockInput.pressEscape()
-    await viewer.app.waitForFrame((frame) => !frame.includes("Diff shortcuts"))
+    await viewer.app.waitForFrame((frame) => !frame.includes("Pintasan diff"))
     expect(viewer.current()).toEqual(expect.objectContaining({ type: "plugin", name: "diff" }))
   } finally {
     viewer.app.renderer.destroy()
@@ -1172,10 +1181,10 @@ test("compact gutter help leaves the full patch viewport available when the side
     expect(scroll.viewport.y).toBe(2)
     expect(scroll.viewport.y + scroll.viewport.height).toBe(24)
     await viewer.app.mockMouse.click(hint.x, hint.y)
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff shortcuts"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Pintasan diff"))
     expect(viewer.app.renderer.getSelection()).toBeNull()
     viewer.app.mockInput.pressEscape()
-    await viewer.app.waitForFrame((frame) => !frame.includes("Diff shortcuts"))
+    await viewer.app.waitForFrame((frame) => !frame.includes("Pintasan diff"))
 
     viewer.app.mockInput.pressKey("b")
     await viewer.app.flush()
@@ -1187,15 +1196,15 @@ test("compact gutter help leaves the full patch viewport available when the side
     expect(viewer.app.renderer.root.findDescendantById("diff-files")).toBeUndefined()
     expect(viewer.app.renderer.root.findDescendantById("diff-help-shortcut")!.y).toBe(footer.y)
     expect(scroll.viewport.y + scroll.viewport.height).toBe(footer.y)
-    expect(viewer.app.captureCharFrame()).not.toContain("? help")
+    expect(viewer.app.captureCharFrame()).not.toContain("? bantuan")
     // No padding: the header and footer sit on the first and last rows.
     expect(viewer.app.captureCharFrame().split("\n")[0]).toContain("Semua")
     expect(footer.y).toBe(23)
-    expect(viewer.app.captureCharFrame().split("\n")[footer.y]).toMatch(/^  escape close\s+\? see all $/)
+    expect(viewer.app.captureCharFrame().split("\n")[footer.y]).toMatch(/^  escape tutup\s+\? lihat semua $/)
     viewer.app.mockInput.pressKey("d")
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff source"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Sumber diff"))
     viewer.app.mockInput.pressEscape()
-    await viewer.app.waitForFrame((frame) => !frame.includes("Diff source"))
+    await viewer.app.waitForFrame((frame) => !frame.includes("Sumber diff"))
   } finally {
     viewer.app.renderer.destroy()
   }
@@ -1228,7 +1237,7 @@ test("full screen keeps its tree down to 88 columns and uses the compact layout 
     ).toEqual(Array.from({ length: 87 }, () => second.backgroundColor))
     expect(viewer.app.renderer.root.findDescendantById("diff-review-count")!.y).toBe(0)
     const footer = viewer.app.renderer.root.findDescendantById("diff-footer")!
-    expect(viewer.app.captureCharFrame().split("\n")[footer.y]).toMatch(/^  escape close\s+\? see all $/)
+    expect(viewer.app.captureCharFrame().split("\n")[footer.y]).toMatch(/^  escape tutup\s+\? lihat semua $/)
     expect(viewer.app.captureCharFrame()).toContain("1/3")
     viewer.app.mockInput.pressKey("b")
     await viewer.app.flush()
@@ -1254,20 +1263,20 @@ test("compact help scrolls at a narrow size and reflects customized bindings", a
   try {
     await viewer.app.waitForFrame((frame) => frame.includes("const first"))
     viewer.app.mockInput.pressKey("?")
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff shortcuts"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Pintasan diff"))
     const scroll = viewer.app.renderer.root.findDescendantById("diff-help-scroll")
     if (!(scroll instanceof ScrollBoxRenderable)) throw new Error("Missing help scrollbox")
     expect(scroll.width).toBeLessThanOrEqual(46)
-    expect(viewer.app.captureCharFrame()).toMatch(/ctrl\+n\s+Next file/)
+    expect(viewer.app.captureCharFrame()).toMatch(/ctrl\+n\s+File berikutnya/)
     expect(viewer.app.captureCharFrame()).not.toContain("alt+↓")
     scroll.scrollTo(scroll.scrollHeight)
     await viewer.app.flush()
     // The compact layout has no file tree to toggle.
-    expect(viewer.app.captureCharFrame()).not.toContain("Show / hide file tree")
+    expect(viewer.app.captureCharFrame()).not.toContain("Tampilkan / sembunyikan pohon file")
     expect(viewer.app.captureCharFrame()).not.toContain("Focus files")
-    expect(viewer.app.captureCharFrame()).toMatch(/x\s+Close diff viewer/)
+    expect(viewer.app.captureCharFrame()).toMatch(/x\s+Tutup diff viewer/)
     viewer.app.mockInput.pressEscape()
-    await viewer.app.waitForFrame((frame) => !frame.includes("Diff shortcuts"))
+    await viewer.app.waitForFrame((frame) => !frame.includes("Pintasan diff"))
     expect(viewer.current()).toEqual(expect.objectContaining({ type: "plugin", name: "diff" }))
   } finally {
     viewer.app.renderer.destroy()
@@ -1281,12 +1290,12 @@ test.each([
 ])("the viewer opens help from $key with shift=$shift", async (input) => {
   const viewer = await renderDiffViewer(hunkDiff, { width: 160, height: 40, kittyKeyboard: true })
   try {
-    await viewer.app.waitForFrame((frame) => frame.includes("const first") && frame.includes("? help"))
+    await viewer.app.waitForFrame((frame) => frame.includes("const first") && frame.includes("? bantuan"))
     viewer.app.mockInput.pressKey(input.key, { shift: input.shift })
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff shortcuts"))
-    expect(viewer.app.captureCharFrame()).toContain("Next file")
+    await viewer.app.waitForFrame((frame) => frame.includes("Pintasan diff"))
+    expect(viewer.app.captureCharFrame()).toContain("File berikutnya")
     viewer.app.mockInput.pressEscape()
-    await viewer.app.waitForFrame((frame) => !frame.includes("Diff shortcuts"))
+    await viewer.app.waitForFrame((frame) => !frame.includes("Pintasan diff"))
     expect(viewer.app.captureCharFrame()).toContain("const first")
   } finally {
     viewer.app.renderer.destroy()
@@ -1397,7 +1406,7 @@ test.each(["patch", "image", "fallback"] as const)(
             additions: 0,
             deletions: 0,
           }
-    const content = kind === "patch" ? "const first" : kind === "image" ? "96 x 48" : "No patch available"
+    const content = kind === "patch" ? "const first" : kind === "image" ? "96 x 48" : "Tidak ada patch"
     const viewer = await renderDiffViewer([file], { width: 80, height: kind === "patch" ? 16 : 24 })
     try {
       await viewer.app.waitForFrame((frame) => frame.includes(content))
@@ -1501,7 +1510,7 @@ test.each([80, 160])(
       expect(findDiffs(viewer.app.renderer.root)).toHaveLength(0)
 
       viewer.app.mockInput.pressKey("?")
-      await viewer.app.waitForFrame((frame) => frame.includes("Review + next / reopen"))
+      await viewer.app.waitForFrame((frame) => frame.includes("Tinjau + berikutnya / buka lagi"))
     } finally {
       viewer.app.renderer.destroy()
     }
@@ -1552,7 +1561,7 @@ test.each([
     const node = () =>
       viewer.app.renderer.root.findDescendantById(input.target === "tree" ? "diff-file-row-1" : "diff-file-header-1")!
     await viewer.app.mockMouse.click(node().x + 4, node().y, MouseButton.RIGHT)
-    await viewer.app.waitForFrame((frame) => frame.includes("Mark complete"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Tandai selesai"))
     expect(scroll.scrollTop).toBe(0)
     expect(viewer.app.captureCharFrame()).toContain("0/3")
     viewer.app.mockInput.pressKey("n")
@@ -1562,7 +1571,7 @@ test.each([
     expect(viewer.app.captureCharFrame()).toContain("0/3")
     const menu = viewer.app.renderer.root.findDescendantById("diff-file-menu")!
     expect(
-      viewer.app.captureSpans().lines[menu.y].spans.find((span) => span.text.includes("Mark complete"))!.bg,
+      viewer.app.captureSpans().lines[menu.y].spans.find((span) => span.text.includes("Tandai selesai"))!.bg,
     ).not.toEqual(viewer.app.captureSpans().lines[1].spans.find((span) => span.text.includes("Semua"))!.bg)
     await viewer.app.mockMouse.click(menu.x + 1, menu.y)
     await viewer.app.waitForFrame((frame) => frame.includes("1/3"))
@@ -1573,7 +1582,7 @@ test.each([
     expect(scroll.scrollTop).toBe(0)
 
     await viewer.app.mockMouse.click(node().x + 4, node().y, MouseButton.RIGHT)
-    await viewer.app.waitForFrame((frame) => frame.includes("Mark incomplete"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Batalkan selesai"))
     viewer.app.mockInput.pressEnter()
     await viewer.app.waitForFrame((frame) => frame.includes("0/3"))
     expect(findDiffs(viewer.app.renderer.root)).toHaveLength(9)
@@ -1592,14 +1601,14 @@ test.each(["escape", "outside"] as const)(
       await viewer.app.flush()
       const header = viewer.app.renderer.root.findDescendantById("diff-file-header-0")!
       await viewer.app.mockMouse.click(header.x + header.width - 1, header.y, MouseButton.RIGHT)
-      await viewer.app.waitForFrame((frame) => frame.includes("Mark complete"))
+      await viewer.app.waitForFrame((frame) => frame.includes("Tandai selesai"))
       const menu = viewer.app.renderer.root.findDescendantById("diff-file-menu")!
       expect(menu.x).toBeGreaterThanOrEqual(0)
       expect(menu.x + menu.width).toBeLessThanOrEqual(80)
       expect(menu.y + menu.height).toBeLessThanOrEqual(16)
       if (dismiss === "escape") viewer.app.mockInput.pressEscape()
       if (dismiss === "outside") await viewer.app.mockMouse.click(1, 1)
-      await viewer.app.waitForFrame((frame) => !frame.includes("Mark complete"))
+      await viewer.app.waitForFrame((frame) => !frame.includes("Tandai selesai"))
       expect(viewer.current()).toEqual(expect.objectContaining({ type: "plugin", name: "diff" }))
       expect(findDiffs(viewer.app.renderer.root)).toHaveLength(3)
       viewer.app.mockInput.pressKey("j")
@@ -1619,7 +1628,7 @@ test("single-file menu actions advance only when completing the current file", a
     await viewer.app.flush()
     const other = viewer.app.renderer.root.findDescendantById("diff-file-row-2")!
     await viewer.app.mockMouse.click(other.x + 4, other.y, MouseButton.RIGHT)
-    await viewer.app.waitForFrame((frame) => frame.includes("Mark complete"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Tandai selesai"))
     viewer.app.mockInput.pressEnter()
     await viewer.app.waitForFrame((frame) => frame.includes("1/3"))
     expect(viewer.app.renderer.root.findDescendantById("diff-file-header-0")).toBeDefined()
@@ -1627,7 +1636,7 @@ test("single-file menu actions advance only when completing the current file", a
     expect(viewer.app.captureCharFrame()).toMatch(/file02\.txt\s+✓/)
     const current = viewer.app.renderer.root.findDescendantById("diff-file-header-0")!
     await viewer.app.mockMouse.click(current.x + 4, current.y, MouseButton.RIGHT)
-    await viewer.app.waitForFrame((frame) => frame.includes("Mark complete"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Tandai selesai"))
     viewer.app.mockInput.pressEnter()
     await viewer.app.waitForFrame((frame) => frame.includes("2/3") && frame.includes("const first"))
     expect(viewer.app.renderer.root.findDescendantById("diff-file-header-0")).toBeUndefined()
@@ -1647,10 +1656,10 @@ test("image previews use the diff session's filesystem location", async () => {
     expect(viewer.imageReadInput()).toEqual({ path: "assets/mock image.png", location: { directory: "/repo/session" } })
     await viewer.app.waitForFrame((frame) => frame.includes("96 x 48"))
     const lines = viewer.app.captureCharFrame().split("\n")
-    const row = lines.findIndex((line) => line.includes("Working tree preview"))
+    const row = lines.findIndex((line) => line.includes("Pratinjau working tree"))
     const top = lines[lines.findIndex((line) => line.includes("assets/mock image.png")) - 1]
     const header = viewer.app.renderer.root.findDescendantById("diff-file-header-0")!
-    const background = viewer.app.captureSpans().lines[row].spans.find((span) => span.text.includes("Working tree"))!.bg
+    const background = viewer.app.captureSpans().lines[row].spans.find((span) => span.text.includes("Pratinjau working"))!.bg
     const edges = viewer.app
       .captureSpans()
       .lines[row + 2].spans.flatMap((span) => Array.from({ length: span.width }, () => span.bg))
@@ -1708,7 +1717,7 @@ test("reviewing a mouse-scrolled past selection keeps the visible file in place"
     const before = scroll.scrollTop
     const row = viewer.app.renderer.root.findDescendantById("diff-file-row-1")!
     await viewer.app.mockMouse.click(row.x + 4, row.y, MouseButton.RIGHT)
-    await viewer.app.waitForFrame((frame) => frame.includes("Mark complete"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Tandai selesai"))
     viewer.app.mockInput.pressEnter()
     await viewer.app.flush()
     expect(viewer.app.captureCharFrame().split("\n")[scroll.viewport.y]).toContain("file02.txt")
@@ -1752,7 +1761,7 @@ test.each(["patch", "image"] as const)(
           .join("\n")
       const before = patchFrame()
       const row = viewer.app.renderer.root.findDescendantById("diff-file-row-0")!
-      for (const label of ["Mark complete", "Mark incomplete"]) {
+      for (const label of ["Tandai selesai", "Batalkan selesai"]) {
         await viewer.app.mockMouse.click(row.x + 4, row.y, MouseButton.RIGHT)
         await viewer.app.waitForFrame((frame) => frame.includes(label))
         viewer.app.mockInput.pressEnter()
@@ -1775,8 +1784,8 @@ test.each(["patch", "image"] as const)(
 )
 
 test.each([
-  { file: "bun.lock", status: "modified" as const, message: "No patch available for this file." },
-  { file: "assets/old.png", status: "deleted" as const, message: "Deleted image." },
+  { file: "bun.lock", status: "modified" as const, message: "Tidak ada patch untuk file ini." },
+  { file: "assets/old.png", status: "deleted" as const, message: "Gambar terhapus." },
 ])("pads $file fallback messages inside the card without reading images", async (input) => {
   const viewer = await renderDiffViewer([{ file: input.file, status: input.status, additions: 0, deletions: 0 }])
   try {
@@ -2475,9 +2484,9 @@ test.each([160])("the sidebar source picker switches VCS sources at %i columns",
     expect(viewer.app.captureCharFrame().split("\n")[1]).toContain("Semua")
     await viewer.app.mockMouse.click(source().x, source().y, MouseButton.RIGHT)
     await viewer.app.flush()
-    expect(viewer.app.captureCharFrame()).not.toContain("Diff source")
+    expect(viewer.app.captureCharFrame()).not.toContain("Sumber diff")
     await viewer.app.mockMouse.click(source().x, source().y)
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff source"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Sumber diff"))
     expect(viewer.app.renderer.getSelection()).toBeNull()
     viewer.app.mockInput.pressKey("HOME")
     viewer.app.mockInput.pressArrow("down")
@@ -2485,18 +2494,18 @@ test.each([160])("the sidebar source picker switches VCS sources at %i columns",
     await viewer.app.flush()
     viewer.app.mockInput.pressEnter()
     await viewer.app.waitForFrame(
-      (frame) => !frame.includes("Diff source") && frame.includes("Belum di-commit") && frame.includes("const first"),
+      (frame) => !frame.includes("Sumber diff") && frame.includes("Belum di-commit") && frame.includes("const first"),
     )
     expect(viewer.vcsDiffInput()).toEqual({ location: { directory: "/repo/session" }, mode: "working", context: "12" })
     // The header resized with the new label; render once more so the click hits its new position.
     await viewer.app.flush()
     await viewer.app.mockMouse.click(source().x, source().y)
-    await viewer.app.waitForFrame((frame) => frame.includes("Diff source"))
+    await viewer.app.waitForFrame((frame) => frame.includes("Sumber diff"))
     viewer.app.mockInput.pressKey("HOME")
     await viewer.app.flush()
     viewer.app.mockInput.pressEnter()
     await viewer.app.waitForFrame(
-      (frame) => !frame.includes("Diff source") && frame.includes("Semua") && frame.includes("const first"),
+      (frame) => !frame.includes("Sumber diff") && frame.includes("Semua") && frame.includes("const first"),
     )
     expect(viewer.vcsDiffInput()).toEqual({
       location: { directory: "/repo/session" },
