@@ -52,3 +52,59 @@ export function price(credits: number | null | undefined): Model.Info["cost"][nu
     },
   }
 }
+
+/** The catalog fields a retry decision needs; the provider's discovered model fits this shape. */
+export type RetryModel = { readonly creditsPerMillion?: number | null }
+
+/** The account fields a retry decision needs. `balanceAt` is 0 when the balance was never read live. */
+export type RetryUsage = { readonly balance?: number | null; readonly balanceAt?: number }
+
+/** How many times one key may schedule a retry, and how long to wait before each. */
+export const RETRY_DELAYS_MS = [5_000, 20_000] as const
+
+export type CatalogRetryState = {
+  /** Retries already scheduled for this key. */
+  readonly attempts: number
+  /** A scheduled retry has not run yet, so no second one may be added. */
+  readonly pending: boolean
+}
+
+export type CatalogRetryPlan =
+  | { readonly type: "skip" }
+  | { readonly type: "schedule"; readonly delay: number; readonly attempts: number }
+
+/**
+ * A key that was just connected can reach the model list before the portal has priced it, so the cold catalog arrives
+ * as the unpriced model-status fallback and the balance is still null. This is a transient state worth a short retry.
+ * A mostly priced catalog with a live balance is healthy and must not schedule anything. Without a key there is
+ * nothing to load, and without a catalog the caller has not discovered anything to improve.
+ */
+export function catalogNeedsRetry(
+  models: readonly RetryModel[] | undefined,
+  usage: RetryUsage | undefined,
+  hasKey = true,
+): boolean {
+  if (!hasKey || !models || models.length === 0) return false
+  const unpriced = models.filter(
+    (model) => typeof model.creditsPerMillion !== "number" || !Number.isFinite(model.creditsPerMillion),
+  ).length
+  // A single free or exotic model is normal; a catalog where most entries carry no rate is the fallback answer.
+  if (unpriced > 0 && unpriced * 2 >= models.length) return true
+  if (!usage) return true
+  if (typeof usage.balance !== "number" || !Number.isFinite(usage.balance)) return true
+  // A restored balance may display, but until the portal answers live the account is not fully loaded.
+  return typeof usage.balanceAt !== "number" || usage.balanceAt <= 0
+}
+
+/**
+ * Decides whether to schedule the next retry for one key. The caller stores `attempts`/`pending` per key hash and
+ * sets `pending` to false when the retry runs, which bounds a poor portal to the two delays above.
+ */
+export function catalogRetryPlan(input: {
+  readonly needsRetry: boolean
+  readonly state: CatalogRetryState | undefined
+}): CatalogRetryPlan {
+  const attempts = input.state?.attempts ?? 0
+  if (!input.needsRetry || input.state?.pending || attempts >= RETRY_DELAYS_MS.length) return { type: "skip" }
+  return { type: "schedule", delay: RETRY_DELAYS_MS[attempts]!, attempts: attempts + 1 }
+}

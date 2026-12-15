@@ -13,7 +13,7 @@ import { Variant } from "../../variant.js"
 import type { PluginInternal } from "../internal.js"
 import { GriphubBudget } from "./griphub-budget.js"
 import { GriphubChain } from "./griphub-chain.js"
-import { modelHealthy, price } from "./griphub-model.js"
+import { catalogNeedsRetry, catalogRetryPlan, modelHealthy, price } from "./griphub-model.js"
 import { GriphubUsage } from "./griphub-usage.js"
 import { ProviderRefresh } from "./refresh.js"
 
@@ -177,6 +177,9 @@ export const GriphubPlugin = define({
       keyHash: undefined as string | undefined,
       at: 0,
     }
+    // A scheduled retry belongs to the key that scheduled it. A switch or logout clears the map, so the next account
+    // starts with its own two attempts instead of inheriting the previous account's budget.
+    const retries = new Map<string, { attempts: number; pending: boolean }>()
     const resetUsage = () => {
       usage.value = undefined
       usage.live = false
@@ -184,6 +187,7 @@ export const GriphubPlugin = define({
       usage.balanceAt = 0
       usage.keyHash = undefined
       usage.at = 0
+      retries.clear()
     }
     // The local snapshot is a best-effort mirror for clients that cannot reach the plugin protocol: a write failure
     // never fails a refresh, and unknown account fields stay null. It is bound to the current key by its fingerprint.
@@ -303,6 +307,41 @@ export const GriphubPlugin = define({
           usage.at = readAt
           yield* publishSoon()
         }),
+      )
+    })
+
+    // The catalog is refreshed here rather than through the interval: a key saved by /connect can be visible before the
+    // portal has priced it, and waiting ten minutes would leave a fallback catalog (wrong context) and a null balance
+    // on screen. The holder is assigned once ProviderRefresh has started, so a retry always has a catalog load to run.
+    let retryCatalog: Effect.Effect<void> = Effect.void
+    const scheduleCatalogRetry = Effect.fnUntraced(function* (): Effect.fn.Return<void> {
+      const { apiKey } = yield* active()
+      const keyHash = apiKey ? SharedCache.fingerprint(apiKey) : undefined
+      const plan = catalogRetryPlan({
+        needsRetry: catalogNeedsRetry(
+          discovered.value?.models,
+          usage.value ? { balance: usage.value.balance, balanceAt: usage.balanceAt } : undefined,
+          apiKey !== undefined,
+        ),
+        state: keyHash ? retries.get(keyHash) : undefined,
+      })
+      if (plan.type === "skip" || !keyHash) return
+      retries.set(keyHash, { attempts: plan.attempts, pending: true })
+      yield* Effect.sleep(plan.delay).pipe(
+        Effect.andThen(
+          Effect.gen(function* () {
+            // A switch may have cleared the map while this fiber slept; the new key has its own schedule.
+            const scheduled = retries.get(keyHash)
+            if (scheduled) scheduled.pending = false
+            // Re-resolve at retry time: the credential may have changed, and only the key that scheduled this may run.
+            const current = yield* active()
+            if (!current.apiKey || SharedCache.fingerprint(current.apiKey) !== keyHash) return
+            yield* retryCatalog
+            yield* scheduleCatalogRetry()
+          }),
+        ),
+        Effect.forkIn(scope, { startImmediately: true }),
+        Effect.asVoid,
       )
     })
 
@@ -482,6 +521,8 @@ export const GriphubPlugin = define({
       const value = { key, baseURL: `${cloud}/v1`, models }
       discovered.value = value
       yield* publishSoon()
+      // A load can land the cold fallback too (for example right after /connect), so the same bounded retry applies.
+      yield* scheduleCatalogRetry()
       return { connection, value, poll: true }
     })
 
@@ -492,6 +533,16 @@ export const GriphubPlugin = define({
       reload: ctx.provider.reload(),
       load,
     })
+
+    // Force the catalog past SharedCache: the retry exists because the first answer was incomplete, so serving that
+    // answer from its ten-minute cache would defeat it. Then reload the provider config the fallback was derived into.
+    retryCatalog = Effect.gen(function* () {
+      yield* load(discovered.value, { force: true }).pipe(Effect.ignore)
+      yield* ctx.provider.reload().pipe(Effect.ignore)
+      yield* refreshSnapshot().pipe(Effect.ignore)
+    })
+    // The activation seed bypasses ProviderRefresh's warm-up, so check it here as well as after every load.
+    yield* scheduleCatalogRetry()
 
     yield* ctx.provider.transform((editor) => {
       const state = discovered.value
