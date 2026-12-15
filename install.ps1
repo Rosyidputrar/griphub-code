@@ -151,12 +151,18 @@ try {
     if ($env:GRIPHUB_VERIFY_ATTESTATION -eq '1') {
         $gh = Get-Command gh -ErrorAction SilentlyContinue
         if ($gh) {
-            Write-Step "Memverifikasi atestasi provenance ..."
-            & $gh.Source attestation verify $ArchivePath --repo Rosyidputrar/griphub-code
+            & $gh.Source attestation verify --help *> $null
             if ($LASTEXITCODE -ne 0) {
-                throw "Verifikasi atestasi gagal untuk $Asset. Instalasi dibatalkan."
+                Write-Step "gh terlalu lama/tidak mendukung attestation; verifikasi dilewati."
             }
-            Write-Step "Atestasi OK."
+            else {
+                Write-Step "Memverifikasi atestasi provenance ..."
+                & $gh.Source attestation verify $ArchivePath --repo Rosyidputrar/griphub-code
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Verifikasi atestasi gagal untuk $Asset. Instalasi dibatalkan."
+                }
+                Write-Step "Atestasi OK."
+            }
         }
         else {
             Write-Step "GRIPHUB_VERIFY_ATTESTATION=1, tetapi 'gh' tidak ditemukan; verifikasi atestasi dilewati."

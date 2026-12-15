@@ -265,7 +265,8 @@ validate_archive() {
 }
 
 # Verifikasi atestasi provenance opsional. Default: lewati, sehingga `gh` tidak
-# menjadi dependency. Bila diminta tetapi `gh` tidak ada, instalasi tetap jalan.
+# menjadi dependency. Bila diminta tetapi `gh` tidak ada atau terlalu lama
+# (tanpa subcommand `attestation`), instalasi tetap jalan.
 verify_attestation() {
   _archive=$1
   if [ "${GRIPHUB_VERIFY_ATTESTATION:-}" != 1 ]; then
@@ -273,6 +274,10 @@ verify_attestation() {
   fi
   if ! command -v gh >/dev/null 2>&1; then
     say "GRIPHUB_VERIFY_ATTESTATION=1, tetapi 'gh' tidak ditemukan; verifikasi atestasi dilewati."
+    return 0
+  fi
+  if ! gh attestation verify --help >/dev/null 2>&1; then
+    say "gh terlalu lama/tidak mendukung attestation; verifikasi dilewati."
     return 0
   fi
   say "Memverifikasi atestasi provenance ..."
