@@ -12,6 +12,7 @@ import { Spec } from "../src/framework/spec"
 import { ServerConnection } from "../src/services/server-connection"
 import { ServiceConfig } from "../src/services/service-config"
 import { isolatedEnv } from "./fixture/environment"
+import net from "node:net"
 
 test("resolution groups Effect-native lifecycle operations only for the managed service", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencode-server-resolution-"))
@@ -238,6 +239,93 @@ test("local config commands do not start or require a server", async () => {
     })
     expect(await Bun.file(path.join(root, "state", "griphub", ServiceConfig.filename())).exists()).toBe(false)
   } finally {
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
+function listen(host = "127.0.0.1") {
+  return new Promise<{ port: number; close: () => Promise<void> }>((resolve, reject) => {
+    const server = net.createServer()
+    server.once("error", reject)
+    server.listen({ host, port: 0 }, () => {
+      const address = server.address()
+      if (address === null || typeof address === "string") return reject(new Error("Expected an internet address"))
+      resolve({
+        port: address.port,
+        close: () => new Promise((done) => server.close(() => done())),
+      })
+    })
+  })
+}
+
+test("an already running managed service keeps its port even when the configured port is busy", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencode-busy-port-running-service-"))
+  const blocker = await listen()
+  const fake = Bun.serve({
+    port: 0,
+    fetch() {
+      return Response.json({ version: OPENCODE_VERSION, pid: process.pid, urls: [] })
+    },
+  })
+  const layer = Global.layerWith({ config: path.join(root, "config"), state: path.join(root, "state") })
+  const runPromise = <A, E>(effect: Effect.Effect<A, E, Global.Service | FileSystem.FileSystem | Scope.Scope>) =>
+    Effect.runPromise(effect.pipe(Effect.provide(layer), Effect.provide(NodeFileSystem.layer), Effect.scoped))
+  const configFile = path.join(root, "config", ServiceConfig.filename())
+  const registration = path.join(root, "state", ServiceConfig.filename())
+
+  try {
+    await fs.mkdir(path.dirname(configFile), { recursive: true })
+    await fs.mkdir(path.dirname(registration), { recursive: true })
+    await fs.writeFile(configFile, JSON.stringify({ port: blocker.port }))
+    await fs.writeFile(
+      registration,
+      JSON.stringify({ id: "busy-port", version: OPENCODE_VERSION, url: fake.url.toString(), pid: process.pid }),
+    )
+
+    const resolved = await runPromise(ServerConnection.resolve())
+    expect(resolved.endpoint.url).toBe(fake.url.toString())
+    expect(JSON.parse(await fs.readFile(configFile, "utf8"))).toMatchObject({ port: blocker.port })
+  } finally {
+    await Promise.all([blocker.close(), fake.stop(true)])
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
+test("prepareManagedPort moves a busy configured port and leaves a free one alone", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencode-busy-port-prepare-"))
+  const blocker = await listen()
+  const layer = Global.layerWith({ config: path.join(root, "config"), state: path.join(root, "state") })
+  const runPromise = <A, E>(effect: Effect.Effect<A, E, Global.Service | FileSystem.FileSystem | Scope.Scope>) =>
+    Effect.runPromise(effect.pipe(Effect.provide(layer), Effect.provide(NodeFileSystem.layer), Effect.scoped))
+  const configFile = path.join(root, "config", ServiceConfig.filename())
+  const original = process.stderr.write
+  let stderr = ""
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderr += String(chunk)
+    return true
+  }) as typeof process.stderr.write
+
+  try {
+    await fs.mkdir(path.dirname(configFile), { recursive: true })
+    await fs.writeFile(configFile, JSON.stringify({ port: blocker.port }))
+
+    const moved = await runPromise(ServerConnection.prepareManagedPort())
+    expect(moved.action).toBe("move")
+    if (moved.action !== "move") throw new Error("Expected a move")
+    expect(moved.from).toBe(blocker.port)
+    const written = await runPromise(ServiceConfig.read())
+    expect(written.port).toBe(moved.port)
+    expect(written.port).not.toBe(blocker.port)
+    expect(stderr).toContain(`Port ${blocker.port} sedang dipakai; memakai port ${moved.port}`)
+
+    stderr = ""
+    const kept = await runPromise(ServerConnection.prepareManagedPort())
+    expect(kept).toEqual({ action: "keep", host: "127.0.0.1", port: moved.port })
+    expect((await runPromise(ServiceConfig.read())).port).toBe(moved.port)
+    expect(stderr).toBe("")
+  } finally {
+    process.stderr.write = original
+    await blocker.close()
     await fs.rm(root, { recursive: true, force: true })
   }
 })

@@ -5,6 +5,7 @@ import { Effect, Option, Redacted } from "effect"
 import { Server, Standalone } from "../commands/commands"
 import { Env } from "../env"
 import { ServiceConfig } from "./service-config"
+import { ServicePort } from "./service-port"
 import { start } from "./standalone"
 import { errorMessage } from "../util/error"
 
@@ -59,10 +60,32 @@ export const resolve = Effect.fn("cli.server-connection.resolve")(function* (arg
     if (!endpoint) return { endpoint: yield* start(), standalone: true } satisfies Resolved
     return { endpoint, service: managedService(options) } satisfies Resolved
   }
+  // A service that is already running owns its port; moving it would only strand the registration.
+  if ((yield* Service.discover({ ...options, version: undefined })) === undefined) yield* prepareManagedPort()
   return {
     endpoint: yield* resolveManaged({ ...options, onStart: args.onStart }, mismatch),
     service: managedService(options),
   } satisfies Resolved
+})
+
+// Runs before the managed service starts. When the configured port is taken (usually by another
+// channel's service), remember the next free one so the daemon binds there instead of failing.
+export const prepareManagedPort = Effect.fn("cli.server-connection.prepare-managed-port")(function* () {
+  const choice = yield* ServicePort.chooseManagedPort(yield* ServiceConfig.read())
+  if (choice.action === "unavailable")
+    return yield* Effect.fail(
+      new Error(
+        `Tidak ada port bebas untuk background server di ${choice.host} setelah port ${choice.from}. ` +
+          "Configure another port with `griphub service set port <port>` and start the service again.",
+      ),
+    )
+  if (choice.action === "move") {
+    // No service is registered at this point, so set() only stops a disconnected registration.
+    yield* ServiceConfig.set("port", String(choice.port))
+    const warning = `Port ${choice.from} sedang dipakai; memakai port ${choice.port} untuk background server.\n`
+    yield* Effect.sync(() => process.stderr.write(warning))
+  }
+  return choice
 })
 
 function managedService(options: EnsureOptions) {
