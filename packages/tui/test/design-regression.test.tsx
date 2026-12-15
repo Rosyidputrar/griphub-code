@@ -4,7 +4,7 @@ import { testRender } from "@opentui/solid"
 import type { JSX } from "solid-js"
 import { ConfigProvider } from "../src/config"
 import { ThemeProvider } from "../src/context/theme"
-import { RasterLogo } from "../src/component/raster-logo"
+import { Logo } from "../src/component/logo"
 import { OnboardingHint } from "../src/routes/onboarding-hint"
 import { SessionHeader } from "../src/routes/session/session-header"
 import { emptyThemeSource } from "./fixture/fixture"
@@ -62,10 +62,11 @@ test("onboarding hint shows the connect steps only while disconnected", async ()
   expect(connected).not.toContain("Hubungkan GripHub")
 })
 
-test("the raster logo draws block glyphs at 80x24", async () => {
-  const output = await frame(() => <RasterLogo animate={false} />, { width: 80, height: 24 })
-  expect(output.trim().length).toBeGreaterThan(0)
-  expect(output).toMatch(/[█▀▄]/u)
+test("the block logo draws the griphub wordmark at 80x24", async () => {
+  const output = await frame(() => <Logo />, { width: 80, height: 24 })
+  expect(output).toContain("█▀▀█")
+  expect(output).toContain("█▀▀▄")
+  expect(output).not.toContain("griphub code")
 })
 
 test("Home at 80x24 fits the compact onboarding hint without clipping", async () => {
@@ -87,6 +88,9 @@ test("Home at 80x24 fits the compact onboarding hint without clipping", async ()
   expect(output).toContain("lalu tempel API key")
   expect(output).not.toContain("1. Jalankan")
   expect(output).not.toContain("Saldo tampil otomatis")
+  expect(output).toContain("satu hub, semua model")
+  expect(output).toContain("█▀▀█")
+  expect(output).not.toContain("griphub code")
 
   const rows = output.split("\n")
   const title = rows.findIndex((line) => line.includes("Hubungkan GripHub"))

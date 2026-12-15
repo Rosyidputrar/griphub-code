@@ -1,6 +1,6 @@
 import { Prompt, type PromptRef } from "../component/prompt"
 import { createEffect, createMemo, createSignal, onMount, Show, untrack } from "solid-js"
-import { RasterLogo } from "../component/raster-logo"
+import { Logo } from "../component/logo"
 import { useArgs } from "../context/args"
 import { useRouteData } from "../context/route"
 import { usePromptRef } from "../context/prompt"
@@ -110,7 +110,7 @@ export function Home() {
                 setLogoWidth(this.width)
               }}
             >
-              <RasterLogo />
+              <Logo />
             </box>
             <text fg={theme.text.muted}>{copy.home.tagline}</text>
           </box>
@@ -123,7 +123,7 @@ export function Home() {
           </Show>
           <Show when={update.notification()}>
             <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
-              <UpdateNotification width={logoWidth()} />
+              <UpdateNotification width={Math.max(logoWidth(), 40)} />
             </box>
           </Show>
           <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>

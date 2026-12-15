@@ -3,7 +3,10 @@ import { For, type JSX } from "solid-js"
 import { useTerminalDimensions } from "../util/terminal-dimensions"
 import { useTheme } from "../context/theme"
 import { tint } from "../theme/color"
-import { go, logo } from "../logo"
+import { logo } from "../logo"
+
+// Below this width the 34-column block wordmark would clip, so fall back to one line of text.
+const WORDMARK_MIN_WIDTH = 38
 
 export function Logo() {
   const theme = useTheme()
@@ -51,19 +54,15 @@ export function Logo() {
 
   return (
     <box>
-      {dimensions().height < 12 ? null : dimensions().width < 22 ? (
-        <For each={go.right.slice(1)}>
-          {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
-        </For>
-      ) : dimensions().width < 44 ? (
-        <>
-          <For each={logo.left.slice(1)}>
-            {(line) => <box flexDirection="row">{renderLine(line, theme.text.muted, false)}</box>}
-          </For>
-          <For each={logo.right}>
-            {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
-          </For>
-        </>
+      {dimensions().height < 12 ? null : dimensions().width < WORDMARK_MIN_WIDTH ? (
+        <box flexDirection="row">
+          <text fg={theme.text.muted} selectable={false}>
+            grip
+          </text>
+          <text fg={theme.text.base} attributes={TextAttributes.BOLD} selectable={false}>
+            hub
+          </text>
+        </box>
       ) : (
         <For each={logo.left}>
           {(line, index) => (
