@@ -13,7 +13,13 @@ import { Variant } from "../../variant.js"
 import type { PluginInternal } from "../internal.js"
 import { GriphubBudget } from "./griphub-budget.js"
 import { GriphubChain } from "./griphub-chain.js"
-import { catalogNeedsRetry, catalogRetryPlan, modelHealthy, price } from "./griphub-model.js"
+import {
+  catalogIncomplete,
+  catalogRetryPlan,
+  chooseCatalog,
+  modelHealthy,
+  price,
+} from "./griphub-model.js"
 import { GriphubUsage } from "./griphub-usage.js"
 import { ProviderRefresh } from "./refresh.js"
 
@@ -123,6 +129,8 @@ type Discovered = {
 type Catalog = {
   readonly key: string
   readonly baseURL: string
+  // The endpoint the current models came from. A status fallback stays provisional until a list load replaces it.
+  readonly catalog: "list" | "status"
   readonly models: readonly Discovered[]
 }
 
@@ -425,7 +433,8 @@ export const GriphubPlugin = define({
       const { apiKey } = yield* active()
       const keyHash = apiKey ? SharedCache.fingerprint(apiKey) : undefined
       const plan = catalogRetryPlan({
-        needsRetry: catalogNeedsRetry(
+        needsRetry: catalogIncomplete(
+          discovered.value?.catalog,
           discovered.value?.models,
           usage.value ? { balance: usage.value.balance, balanceAt: usage.balanceAt } : undefined,
           apiKey !== undefined,
@@ -613,7 +622,12 @@ export const GriphubPlugin = define({
         Effect.orElseSucceed(() => undefined),
       )
       if (!fetched) return undefined
-      const value = { key: catalogKey(connection, apiKey), baseURL: `${cloud}/v1`, models: fetched.models }
+      const value = {
+        key: catalogKey(connection, apiKey),
+        baseURL: `${cloud}/v1`,
+        catalog: fetched.catalog,
+        models: fetched.models,
+      }
       discovered.value = value
       // Mirror the cold catalog without waiting for the write.
       yield* publishSoon()
@@ -655,8 +669,11 @@ export const GriphubPlugin = define({
       const loaded = yield* cache
         .get({ key, ...options, load: fetchModels(http, cloud, apiKey, ctx.app, "4 seconds") })
         .pipe(Effect.orElseSucceed(() => undefined))
-      const models = loaded?.models ?? previous?.models
-      if (!models) return { connection, value: previous, poll: true }
+      // A status fallback keeps the previous priced catalog instead of replacing its context, floor and rates. A partial
+      // list is merged per model, so a missing rate never downgrades a model that already had one.
+      const models = loaded ? chooseCatalog(previous?.models, loaded.models, loaded.catalog) : previous?.models
+      const catalog = loaded?.catalog ?? previous?.catalog
+      if (!models || !catalog) return { connection, value: previous, poll: true }
       // A usage value served from the shared cache can be minutes old: it may display and gate only while its portal
       // read is within the five-minute staleness window, and never replaces a newer live reading.
       if (loaded?.usage && loaded.usageAt !== undefined && loaded.usageAt >= usage.liveAt) {
@@ -668,18 +685,18 @@ export const GriphubPlugin = define({
         usage.live = GriphubUsage.stillLive({ live: true, liveAt: loaded.usageAt }, yield* Clock.currentTimeMillis)
         if (usage.live) usage.liveAt = loaded.usageAt
       }
-      // A successful load with a priced catalog and a live balance clears the retry budget instead of leaving the key
-      // marked as transiently incomplete until the next account switch.
+      // A successful load with a priced list and a live balance clears the retry budget instead of leaving the key
+      // marked as transiently incomplete until the next account switch. A status fallback stays provisional.
       if (
         usage.live &&
-        !catalogNeedsRetry(
+        !catalogIncomplete(
+          catalog,
           models,
           usage.value ? { balance: usage.value.balance, balanceAt: usage.balanceAt } : undefined,
-          true,
         )
       )
         retries.delete(keyHash)
-      const value = { key, baseURL: `${cloud}/v1`, models }
+      const value = { key, baseURL: `${cloud}/v1`, catalog, models }
       discovered.value = value
       yield* publishSoon()
       // A load can land the cold fallback too (for example right after /connect), so the same bounded retry applies.
@@ -810,13 +827,19 @@ function fetchModels(
         return item ? [[item.target, item] as const] : []
       }),
     )
-    const items: readonly (typeof Listed.Type)[] = Result.isSuccess(listed)
+    const listedItems: readonly (typeof Listed.Type)[] = Result.isSuccess(listed)
       ? listed.success.flatMap((raw) => Option.toArray(decodeListed(raw)))
-      : status.models.flatMap((raw) => {
-          const item = Option.getOrUndefined(decodeStatus(raw))
-          return item ? [{ id: item.model, name: item.name ?? item.model }] : []
-        })
+      : []
+    const items: readonly (typeof Listed.Type)[] =
+      listedItems.length > 0
+        ? listedItems
+        : status.models.flatMap((raw) => {
+            const item = Option.getOrUndefined(decodeStatus(raw))
+            return item ? [{ id: item.model, name: item.name ?? item.model }] : []
+          })
+    const catalog: "list" | "status" = listedItems.length > 0 ? "list" : "status"
     return {
+      catalog,
       models: items.flatMap((item): readonly Discovered[] => {
         const capabilities = item.capabilities ?? {}
         const rate = rates.get(item.id)
