@@ -90,9 +90,107 @@ export type Model = {
 /** A restored balance plus when the portal last read it live; `null` means an older file did not record it. */
 export type Restored = Usage & {
   readonly balanceAt: string | null
+  /** Billing from the previous run, when the file recorded it and the key still matches. */
+  readonly billing?: Billing
 }
 
-/** The bridge the TUI reads: balances and model health, never credentials. */
+/** One portal request, reduced to the fields billing needs; `keyName` and other account fields are dropped. */
+export type BillingRequest = {
+  readonly id: number
+  readonly model: string
+  readonly timestamp: string
+  readonly status: string
+  readonly creditsCharged: number
+  readonly floorMinimum: number | null
+  readonly tokenCredits: number | null
+  readonly inputTokens: number
+  readonly outputTokens: number
+  readonly reasoningTokens: number
+  readonly cacheTokens: number
+  /** Whether the invoice is the model floor rather than the token volume. */
+  readonly atFloor: boolean
+}
+
+/** The local total for one session: exact once every estimate was replaced by a final portal invoice. */
+export type BillingSession = {
+  readonly credits: number
+  readonly exact: boolean
+  readonly updatedAt: string
+  /** The last request attached to this session; the footer reads its model and floor, not the session total. */
+  readonly last?: BillingRequest
+}
+
+export type Billing = {
+  /** When billing last changed (a request, session or pending), not when the snapshot was written. */
+  readonly updatedAt: string
+  /** When the portal request history was last polled successfully. */
+  readonly polledAt?: string
+  readonly requests: readonly BillingRequest[]
+  readonly sessions: Readonly<Record<string, BillingSession>>
+}
+
+/** The token counters the portal reports for a request; the step's cache is read + write. */
+export type StepTokens = {
+  readonly input: number
+  readonly output: number
+  readonly reasoning: number
+  readonly cache: number
+}
+
+/**
+ * A local step waiting for its portal request. It is created when the step starts, so a request that lands before the
+ * step ends can still claim it; `computedCredits` is the local estimate filled in when the step ends.
+ */
+export type Pending = {
+  readonly stepID: string
+  readonly sessionID: string
+  readonly model: string
+  readonly started: number
+  readonly credentialID?: string
+  readonly keyHash?: string
+  readonly computedCredits?: number
+  readonly endedAt?: number
+  readonly tokens?: StepTokens
+}
+
+/** A request retained while it has no local step to claim; it may still be claimed after the step ends. */
+export type Candidate = {
+  readonly request: BillingRequest
+  readonly seenAt: number
+}
+
+/** A portal request permanently attached to one local step; it stays for a while so a later row can update it. */
+export type Attribution = {
+  readonly requestID: number
+  readonly stepID: string
+  readonly sessionID: string
+  readonly request: BillingRequest
+  readonly at: number
+}
+
+export type BillingState = {
+  readonly requests: readonly BillingRequest[]
+  readonly sessions: Readonly<Record<string, BillingSession>>
+  readonly pending: readonly Pending[]
+  readonly candidates: readonly Candidate[]
+  readonly attributions: readonly Attribution[]
+  /** Ended estimates whose grace window closed unmatched; they keep their session inexact. */
+  readonly missed: Readonly<Record<string, number>>
+  /** Milliseconds of the last meaningful change; `polledAt` lives outside the state in the plugin. */
+  readonly changedAt: number
+}
+
+export const initial: BillingState = {
+  requests: [],
+  sessions: {},
+  pending: [],
+  candidates: [],
+  attributions: [],
+  missed: {},
+  changedAt: 0,
+}
+
+/** The bridge the TUI reads: balances, model health and billing, never credentials. */
 export type Snapshot = {
   /** When this snapshot was written; it is not the age of the balance. */
   readonly updatedAt: string
@@ -104,12 +202,14 @@ export type Snapshot = {
   readonly discountRate: number | null
   readonly creditExpiresAt: string | null
   readonly models: readonly Model[]
+  /** Live request history and per-session totals; absent in files written before this field existed. */
+  readonly billing?: Billing
 }
 
 const FILE = "usage.json"
 const encoder = new TextEncoder()
 
-// Only the account fields are read back: a previous file may be older than the current catalog.
+// Account fields are read back leniently; billing is decoded separately so an older file stays valid.
 const Stored = Schema.Struct({
   updatedAt: Schema.optional(Schema.NullOr(Schema.String)),
   keyHash: Schema.optional(Schema.NullOr(Schema.String)),
@@ -117,8 +217,38 @@ const Stored = Schema.Struct({
   balance: Schema.optional(Schema.NullOr(Schema.Number)),
   discountRate: Schema.optional(Schema.NullOr(Schema.Number)),
   creditExpiresAt: Schema.optional(Schema.NullOr(Schema.String)),
+  billing: Schema.optional(Schema.Unknown),
 })
 const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(Stored))
+
+/** The snapshot's billing shape, decoded from a previous file; extra fields are ignored. */
+const StoredBillingRequest = Schema.Struct({
+  id: Schema.Number,
+  model: Schema.String,
+  timestamp: Schema.String,
+  status: Schema.String,
+  creditsCharged: Schema.Number,
+  floorMinimum: Schema.optional(Schema.NullOr(Schema.Number)),
+  tokenCredits: Schema.optional(Schema.NullOr(Schema.Number)),
+  inputTokens: Schema.Number,
+  outputTokens: Schema.Number,
+  reasoningTokens: Schema.Number,
+  cacheTokens: Schema.Number,
+  atFloor: Schema.optional(Schema.Boolean),
+})
+const StoredBillingSession = Schema.Struct({
+  credits: Schema.Number,
+  exact: Schema.Boolean,
+  updatedAt: Schema.String,
+  last: Schema.optional(StoredBillingRequest),
+})
+const StoredBilling = Schema.Struct({
+  updatedAt: Schema.String,
+  polledAt: Schema.optional(Schema.NullOr(Schema.String)),
+  requests: Schema.Array(StoredBillingRequest),
+  sessions: Schema.Record(Schema.String, StoredBillingSession),
+})
+const decodeStoredBilling = Schema.decodeUnknownOption(StoredBilling)
 
 /** The local snapshot for one catalog and account state. */
 export const snapshot = (input: {
@@ -128,6 +258,7 @@ export const snapshot = (input: {
   readonly balanceAt?: number
   readonly usage: Usage
   readonly models: readonly CatalogModel[]
+  readonly billing?: Billing
 }): Snapshot => ({
   updatedAt: new Date(input.now).toISOString(),
   keyHash: input.keyHash,
@@ -142,39 +273,470 @@ export const snapshot = (input: {
     creditsPerMillion: model.creditsPerMillion ?? null,
     floorCredits: model.floorCredits ?? null,
   })),
+  // Keep the key absent in the object when there is no billing state, so an older snapshot shape stays unchanged.
+  ...(input.billing ? { billing: billingFields(input.billing) } : {}),
 })
 
-type Files = Pick<
-  FileSystem.FileSystem,
-  "makeDirectory" | "open" | "chmod" | "rename" | "remove" | "readFileString"
->
+/** The only request fields the snapshot may carry; a raw portal row can never leak `keyName` or extra fields. */
+function requestFields(request: BillingRequest): BillingRequest {
+  return {
+    id: request.id,
+    model: request.model,
+    timestamp: request.timestamp,
+    status: request.status,
+    creditsCharged: request.creditsCharged,
+    floorMinimum: request.floorMinimum,
+    tokenCredits: request.tokenCredits,
+    inputTokens: request.inputTokens,
+    outputTokens: request.outputTokens,
+    reasoningTokens: request.reasoningTokens,
+    cacheTokens: request.cacheTokens,
+    atFloor: request.atFloor,
+  }
+}
 
-/** Deletes the snapshot; logout and key switches must not leave another account's balance behind. */
-export const remove = (fs: Files, directory: string) =>
-  fs.remove(path.join(directory, FILE), { force: true }).pipe(Effect.ignore)
+/** Projects billing onto the fields the TUI reads, including each session's last matched request. */
+function billingFields(billing: Billing): Billing {
+  return {
+    updatedAt: billing.updatedAt,
+    ...(billing.polledAt ? { polledAt: billing.polledAt } : {}),
+    requests: billing.requests.map(requestFields),
+    sessions: Object.fromEntries(
+      Object.entries(billing.sessions).map(([id, session]) => [
+        id,
+        {
+          credits: session.credits,
+          exact: session.exact,
+          updatedAt: session.updatedAt,
+          ...(session.last ? { last: requestFields(session.last) } : {}),
+        },
+      ]),
+    ),
+  }
+}
 
-/** The account fields a previous run left, so a restart keeps showing the balance until the next read lands. */
-export const restore = (fs: Files, directory: string, keyHash: string) =>
-  Effect.gen(function* () {
-    const text = yield* fs
-      .readFileString(path.join(directory, FILE))
-      .pipe(Effect.orElseSucceed(() => undefined))
-    if (text === undefined) return undefined
-    const stored = Option.getOrUndefined(decodeStored(text))
-    if (!stored) return undefined
-    // Another account's balance must never outlive a key change, even before the next portal read.
-    if (stored.keyHash !== keyHash) {
-      yield* remove(fs, directory)
-      return undefined
+/** How many requests and sessions the snapshot carries; the oldest entries are dropped. */
+export const REQUEST_LIMIT = 20
+export const SESSION_LIMIT = 20
+
+/** The portal may timestamp a request slightly before the step's dispatch time; allow for clock and latency skew. */
+export const MATCH_TOLERANCE_MS = 2_000
+
+/** A request more than this long after dispatch belongs to another step or device. */
+export const MATCH_WINDOW_MS = 30_000
+
+/** How long an ended estimate waits for a matching row before it is retired as unmatched. */
+export const PENDING_GRACE_MS = 60_000
+
+/** A started step that never ends is abandoned after this long so its pending cannot accumulate. */
+export const STEP_MAX_AGE_MS = 10 * 60_000
+
+/** An unattributed request is retried this long, covering a row that lands before its step ends. */
+export const CANDIDATE_RETENTION_MS = 90_000
+
+/** A matched request stays attributable this long so a `pending` -> `success` row can update its session. */
+export const ATTRIBUTION_RETENTION_MS = 10 * 60_000
+
+/** Hard caps keep an unattended process from growing either list without bound. */
+export const CANDIDATE_LIMIT = 200
+export const ATTRIBUTION_LIMIT = 200
+
+/** An idle billing poll still rewrites the snapshot this often so the TUI knows the poller is alive. */
+export const BILLING_HEARTBEAT_MS = 30_000
+
+/** Whether a poll should write the snapshot: a real billing change, the first write, or the slow heartbeat. */
+export function billingPublishDue(input: {
+  readonly changedAt: number
+  readonly publishedChangedAt: number
+  readonly publishedAt: number
+  readonly now: number
+}) {
+  return (
+    input.changedAt > input.publishedChangedAt ||
+    input.publishedAt === 0 ||
+    input.now - input.publishedAt >= BILLING_HEARTBEAT_MS
+  )
+}
+
+const six = (value: number) => Math.round(value * 1e6) / 1e6
+const iso = (at: number) => new Date(at).toISOString()
+
+// Keep change timestamps strictly increasing so a change in the same millisecond as the last publish is still new.
+const nextChange = (state: BillingState, now: number) => Math.max(now, state.changedAt + 1)
+
+const time = (timestamp: string) => {
+  const at = Date.parse(timestamp)
+  return Number.isFinite(at) ? at : 0
+}
+
+/** True when the portal charged the model floor instead of the token volume. */
+export function atFloor(request: Pick<BillingRequest, "creditsCharged" | "floorMinimum">) {
+  return request.floorMinimum !== null && request.creditsCharged === request.floorMinimum
+}
+
+/** A row with a final outcome may settle a session; a queued or running row must keep it inexact. */
+export function requestFinal(status: string) {
+  return ["success", "error", "failed", "failure", "cancelled", "canceled", "timeout", "completed"].includes(
+    status.trim().toLowerCase(),
+  )
+}
+
+// The portal's request row, decoded leniently so one malformed entry never hides the rest of the history.
+const PortalRequest = Schema.Struct({
+  id: Schema.Number,
+  model: Schema.NonEmptyString,
+  timestamp: Schema.String,
+  status: Schema.optional(Schema.NullOr(Schema.String)),
+  creditsCharged: Schema.optional(Schema.NullOr(Schema.Number)),
+  floor: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        minimum: Schema.optional(Schema.NullOr(Schema.Number)),
+        tokenCredits: Schema.optional(Schema.NullOr(Schema.Number)),
+      }),
+    ),
+  ),
+  inputTokens: Schema.optional(Schema.NullOr(Schema.Number)),
+  outputTokens: Schema.optional(Schema.NullOr(Schema.Number)),
+  reasoningTokens: Schema.optional(Schema.NullOr(Schema.Number)),
+  cacheTokens: Schema.optional(Schema.NullOr(Schema.Number)),
+})
+const decodePortalRequest = Schema.decodeUnknownOption(PortalRequest)
+
+/** Reduces the portal's request rows to the billing fields; `keyName` and other account fields are dropped here. */
+export function billingRequests(items: readonly unknown[]): readonly BillingRequest[] {
+  return items.flatMap((raw): readonly BillingRequest[] => {
+    const item = Option.getOrUndefined(decodePortalRequest(raw))
+    if (!item) return []
+    const request = {
+      id: item.id,
+      model: item.model,
+      timestamp: item.timestamp,
+      status: item.status ?? "",
+      creditsCharged: item.creditsCharged ?? 0,
+      floorMinimum: item.floor?.minimum ?? null,
+      tokenCredits: item.floor?.tokenCredits ?? null,
+      inputTokens: item.inputTokens ?? 0,
+      outputTokens: item.outputTokens ?? 0,
+      reasoningTokens: item.reasoningTokens ?? 0,
+      cacheTokens: item.cacheTokens ?? 0,
     }
-    return {
-      balance: stored.balance ?? null,
-      discountRate: stored.discountRate ?? null,
-      creditExpiresAt: stored.creditExpiresAt ?? null,
-      // A file written before this field existed reports an unknown balance time rather than guessing from updatedAt.
-      balanceAt: stored.balanceAt ?? null,
-    } satisfies Restored
+    return [{ ...request, atFloor: atFloor(request) }]
   })
+}
+
+function sameRequest(left: BillingRequest, right: BillingRequest) {
+  return (
+    left.id === right.id &&
+    left.model === right.model &&
+    left.timestamp === right.timestamp &&
+    left.status === right.status &&
+    left.creditsCharged === right.creditsCharged &&
+    left.floorMinimum === right.floorMinimum &&
+    left.tokenCredits === right.tokenCredits &&
+    left.inputTokens === right.inputTokens &&
+    left.outputTokens === right.outputTokens &&
+    left.reasoningTokens === right.reasoningTokens &&
+    left.cacheTokens === right.cacheTokens &&
+    left.atFloor === right.atFloor
+  )
+}
+
+function sameRequests(left: readonly BillingRequest[], right: readonly BillingRequest[]) {
+  return left.length === right.length && left.every((request, index) => sameRequest(request, right[index]!))
+}
+
+/** Merges request history by id, newest first, keeping at most `limit` entries. */
+export function mergeRequests(
+  current: readonly BillingRequest[],
+  incoming: readonly BillingRequest[],
+  limit = REQUEST_LIMIT,
+): readonly BillingRequest[] {
+  const byId = new Map<number, BillingRequest>()
+  for (const request of current) byId.set(request.id, request)
+  for (const request of incoming) byId.set(request.id, request)
+  return [...byId.values()]
+    .sort((a, b) => time(b.timestamp) - time(a.timestamp) || b.id - a.id)
+    .slice(0, limit)
+}
+
+/** Keeps the most recently updated sessions, newest first, so the snapshot cannot grow without bound. */
+export function pruneSessions(
+  sessions: Readonly<Record<string, BillingSession>>,
+  limit = SESSION_LIMIT,
+): Record<string, BillingSession> {
+  return Object.fromEntries(
+    Object.entries(sessions)
+      .sort((a, b) => time(b[1].updatedAt) - time(a[1].updatedAt))
+      .slice(0, limit),
+  )
+}
+
+/** Adds the pending a started step needs; the request may claim it even before the step ends. */
+export function startStep(
+  state: BillingState,
+  step: Omit<Pending, "computedCredits" | "endedAt" | "tokens">,
+): BillingState {
+  return state.pending.some((item) => item.stepID === step.stepID)
+    ? state
+    : { ...state, pending: [...state.pending, step] }
+}
+
+/** Fills the estimate once the step ends; a step whose request already claimed it adds nothing. */
+export function endStep(
+  state: BillingState,
+  input: {
+    readonly stepID: string
+    readonly credits: number
+    readonly tokens: StepTokens
+    readonly now: number
+  },
+): BillingState {
+  const index = state.pending.findIndex((item) => item.stepID === input.stepID)
+  if (index === -1) return state
+  const step = state.pending[index]!
+  const session = state.sessions[step.sessionID] ?? { credits: 0, exact: false, updatedAt: iso(input.now) }
+  return {
+    ...state,
+    pending: state.pending.map((item, at) =>
+      at === index
+        ? { ...item, computedCredits: input.credits, endedAt: input.now, tokens: input.tokens }
+        : item,
+    ),
+    sessions: {
+      ...state.sessions,
+      [step.sessionID]: {
+        ...session,
+        credits: six(session.credits + input.credits),
+        exact: false,
+        updatedAt: iso(input.now),
+      },
+    },
+    changedAt: nextChange(state, input.now),
+  }
+}
+
+/** Drops a step that reported no tokens, so a no-op step cannot linger as a pending estimate. */
+export function dropStep(state: BillingState, stepID: string): BillingState {
+  return state.pending.some((item) => item.stepID === stepID)
+    ? { ...state, pending: state.pending.filter((item) => item.stepID !== stepID) }
+    : state
+}
+
+/** Drops a deleted session, its pending estimates and every attribution it owned. */
+export function forgetSession(state: BillingState, sessionID: string, now: number): BillingState {
+  const sessions = { ...state.sessions }
+  delete sessions[sessionID]
+  const missed = { ...state.missed }
+  delete missed[sessionID]
+  return {
+    ...state,
+    sessions,
+    missed,
+    pending: state.pending.filter((item) => item.sessionID !== sessionID),
+    attributions: state.attributions.filter((item) => item.sessionID !== sessionID),
+    changedAt: nextChange(state, now),
+  }
+}
+
+function tokenDistance(step: Pending, request: BillingRequest) {
+  if (!step.tokens) return Number.POSITIVE_INFINITY
+  return (
+    Math.abs(step.tokens.input - request.inputTokens) +
+    Math.abs(step.tokens.output - request.outputTokens) +
+    Math.abs(step.tokens.reasoning - request.reasoningTokens) +
+    Math.abs(step.tokens.cache - request.cacheTokens)
+  )
+}
+
+/**
+ * Picks the pending a request may claim: same model, timestamp inside a two-way window around dispatch, and closest
+ * token counts when both sides know them. The earliest dispatch is the final tiebreak.
+ */
+export function matchPending(pending: readonly Pending[], request: BillingRequest): Pending | undefined {
+  const at = time(request.timestamp)
+  return pending
+    .filter(
+      (item) =>
+        item.model === request.model &&
+        at >= item.started - MATCH_TOLERANCE_MS &&
+        at <= item.started + MATCH_WINDOW_MS,
+    )
+    .sort((a, b) => {
+      const left = tokenDistance(a, request)
+      const right = tokenDistance(b, request)
+      if (left === right) return a.started - b.started
+      return left < right ? -1 : 1
+    })[0]
+}
+
+/**
+ * Applies one poll's request history. An already attributed id updates its session with the delta instead of being
+ * ignored; an unattributed id is retained and retried while its step may still start or end. Exact is recomputed from
+ * the pending estimates, retired misses and non-final attributions, so it can never claim more than the portal proved.
+ */
+export function ingest(state: BillingState, incoming: readonly BillingRequest[], now: number): BillingState {
+  let changed = false
+  // Normalize the floor flag at the boundary so session.last can never carry a stale guess.
+  const rows = incoming.map((request) =>
+    request.atFloor === atFloor(request) ? request : { ...request, atFloor: atFloor(request) },
+  )
+  const requests = mergeRequests(state.requests, rows)
+  if (!sameRequests(requests, state.requests)) changed = true
+
+  const sessions = { ...state.sessions }
+  const candidates = new Map(state.candidates.map((item) => [item.request.id, item]))
+  const attributions = [...state.attributions]
+  const byRequest = new Map(attributions.map((item) => [item.requestID, item]))
+  const missed = { ...state.missed }
+  let pending = [...state.pending]
+
+  // A row that changed after being matched (pending -> success, 0 -> final credits) updates the same session.
+  for (const request of rows) {
+    const attribution = byRequest.get(request.id)
+    if (!attribution) continue
+    const session = sessions[attribution.sessionID]
+    if (!session) continue
+    if (sameRequest(attribution.request, request)) continue
+    const next = { ...attribution, request, at: now }
+    attributions[attributions.indexOf(attribution)] = next
+    byRequest.set(request.id, next)
+    sessions[attribution.sessionID] = {
+      ...session,
+      credits: six(session.credits + request.creditsCharged - attribution.request.creditsCharged),
+      updatedAt: iso(now),
+      last: request,
+    }
+    changed = true
+  }
+
+  // An ended estimate gets a grace window for its row; a step that never ends is only abandoned much later.
+  pending = pending.filter((item) => {
+    if (item.computedCredits !== undefined && item.endedAt !== undefined && now - item.endedAt > PENDING_GRACE_MS) {
+      missed[item.sessionID] = (missed[item.sessionID] ?? 0) + 1
+      changed = true
+      return false
+    }
+    return item.computedCredits !== undefined || now - item.started <= STEP_MAX_AGE_MS
+  })
+
+  // Retain unattributed rows first so a request seen before its step ended is not lost.
+  for (const request of rows) {
+    if (byRequest.has(request.id)) {
+      candidates.delete(request.id)
+      continue
+    }
+    const existing = candidates.get(request.id)
+    candidates.set(request.id, { request, seenAt: existing?.seenAt ?? now })
+  }
+  const retained = [...candidates.values()]
+    .filter((item) => now - item.seenAt <= CANDIDATE_RETENTION_MS)
+    .sort((a, b) => b.seenAt - a.seenAt)
+    .slice(0, CANDIDATE_LIMIT)
+  candidates.clear()
+  for (const item of retained) candidates.set(item.request.id, item)
+
+  // Oldest row first: two steps of the same model then keep a stable, FIFO-ish attribution.
+  const order = [...candidates.values()].sort(
+    (a, b) => time(a.request.timestamp) - time(b.request.timestamp) || a.request.id - b.request.id,
+  )
+  for (const candidate of order) {
+    const request = candidate.request
+    if (byRequest.has(request.id)) {
+      candidates.delete(request.id)
+      continue
+    }
+    const step = matchPending(pending, request)
+    if (!step) continue
+    pending.splice(pending.indexOf(step), 1)
+    candidates.delete(request.id)
+    // A request may claim a started step before it ends, so the session entry does not exist yet.
+    const session = sessions[step.sessionID] ?? { credits: 0, exact: false, updatedAt: iso(now) }
+    sessions[step.sessionID] = {
+      ...session,
+      credits: six(session.credits + request.creditsCharged - (step.computedCredits ?? 0)),
+      updatedAt: iso(now),
+      last: request,
+    }
+    const attribution: Attribution = {
+      requestID: request.id,
+      stepID: step.stepID,
+      sessionID: step.sessionID,
+      request,
+      at: now,
+    }
+    attributions.push(attribution)
+    byRequest.set(request.id, attribution)
+    changed = true
+  }
+
+  // Stale attributions are dropped; a non-final one becomes a permanent miss so an old queued row cannot turn exact.
+  const keptAttributions: Attribution[] = []
+  for (const [index, attribution] of [...attributions].sort((a, b) => b.at - a.at).entries()) {
+    if (now - attribution.at <= ATTRIBUTION_RETENTION_MS && index < ATTRIBUTION_LIMIT) {
+      keptAttributions.push(attribution)
+      continue
+    }
+    if (!requestFinal(attribution.request.status)) {
+      missed[attribution.sessionID] = (missed[attribution.sessionID] ?? 0) + 1
+      changed = true
+    }
+  }
+
+  const unsettled = new Set(pending.map((item) => item.sessionID))
+  for (const [sessionID, count] of Object.entries(missed)) if (count > 0) unsettled.add(sessionID)
+  for (const attribution of keptAttributions) {
+    if (!requestFinal(attribution.request.status)) unsettled.add(attribution.sessionID)
+  }
+  for (const sessionID of Object.keys(sessions)) {
+    const exact = !unsettled.has(sessionID)
+    if (sessions[sessionID]!.exact !== exact) {
+      sessions[sessionID] = { ...sessions[sessionID]!, exact, updatedAt: iso(now) }
+      changed = true
+    }
+  }
+
+  return {
+    requests,
+    sessions,
+    pending,
+    candidates: [...candidates.values()],
+    attributions: keptAttributions,
+    missed,
+    changedAt: changed ? nextChange(state, now) : state.changedAt,
+  }
+}
+
+/** Turns a restored snapshot back into engine state; pending work is intentionally not restored. */
+export function hydrate(billing: Billing): BillingState {
+  return {
+    requests: billing.requests,
+    sessions: billing.sessions,
+    pending: [],
+    candidates: [],
+    // Keep each session's last request attributable so a row that finalizes after a restart can still update the delta.
+    attributions: Object.entries(billing.sessions).flatMap(([sessionID, session]) =>
+      session.last
+        ? [
+            {
+              requestID: session.last.id,
+              stepID: `restored:${session.last.id}`,
+              sessionID,
+              request: session.last,
+              at: time(session.updatedAt),
+            },
+          ]
+        : [],
+    ),
+    // A session that was inexact before the restart has no pending row left, so keep it inexact.
+    missed: Object.fromEntries(
+      Object.entries(billing.sessions)
+        .filter(([, session]) => !session.exact)
+        .map(([sessionID]) => [sessionID, 1]),
+    ),
+    changedAt: time(billing.updatedAt),
+  }
+}
 
 /**
  * Writes the snapshot atomically: a private temporary file beside it, then a rename. The caller treats a failure as
@@ -206,3 +768,80 @@ export const write = (fs: Files, input: { readonly directory: string; readonly s
       Effect.onError(() => fs.remove(temporary, { force: true }).pipe(Effect.ignore)),
     )
   })
+
+type Files = Pick<
+  FileSystem.FileSystem,
+  "makeDirectory" | "open" | "chmod" | "rename" | "remove" | "readFileString"
+>
+
+/** Deletes the snapshot; logout and key switches must not leave another account's balance behind. */
+export const remove = (fs: Files, directory: string) =>
+  fs.remove(path.join(directory, FILE), { force: true }).pipe(Effect.ignore)
+
+/** The account fields a previous run left, so a restart keeps showing the balance until the next read lands. */
+export const restore = (fs: Files, directory: string, keyHash: string) =>
+  Effect.gen(function* () {
+    const text = yield* fs
+      .readFileString(path.join(directory, FILE))
+      .pipe(Effect.orElseSucceed(() => undefined))
+    if (text === undefined) return undefined
+    const stored = Option.getOrUndefined(decodeStored(text))
+    if (!stored) return undefined
+    // Another account's balance must never outlive a key change, even before the next portal read.
+    if (stored.keyHash !== keyHash) {
+      yield* remove(fs, directory)
+      return undefined
+    }
+    const billing = restoreBilling(stored.billing)
+    return {
+      balance: stored.balance ?? null,
+      discountRate: stored.discountRate ?? null,
+      creditExpiresAt: stored.creditExpiresAt ?? null,
+      // A file written before this field existed reports an unknown balance time rather than guessing from updatedAt.
+      balanceAt: stored.balanceAt ?? null,
+      ...(billing ? { billing } : {}),
+    } satisfies Restored
+  })
+
+function restoreRequest(input: typeof StoredBillingRequest.Type): BillingRequest {
+  const request = {
+    id: input.id,
+    model: input.model,
+    timestamp: input.timestamp,
+    status: input.status,
+    creditsCharged: input.creditsCharged,
+    floorMinimum: input.floorMinimum ?? null,
+    tokenCredits: input.tokenCredits ?? null,
+    inputTokens: input.inputTokens,
+    outputTokens: input.outputTokens,
+    reasoningTokens: input.reasoningTokens,
+    cacheTokens: input.cacheTokens,
+  }
+  return { ...request, atFloor: input.atFloor ?? atFloor(request) }
+}
+
+/** Decodes billing from a previous file; an old snapshot without it, or a malformed one, simply has none. */
+function restoreBilling(input: unknown): Billing | undefined {
+  if (input === undefined) return undefined
+  const parsed = Option.getOrUndefined(decodeStoredBilling(input))
+  if (!parsed) return undefined
+  return {
+    updatedAt: parsed.updatedAt,
+    ...(parsed.polledAt ? { polledAt: parsed.polledAt } : {}),
+    requests: mergeRequests([], parsed.requests.map(restoreRequest)),
+    sessions: pruneSessions(
+      Object.fromEntries(
+        Object.entries(parsed.sessions).map(([id, session]) => [
+          id,
+          {
+            credits: session.credits,
+            exact: session.exact,
+            updatedAt: session.updatedAt,
+            ...(session.last ? { last: restoreRequest(session.last) } : {}),
+          },
+        ]),
+      ),
+      SESSION_LIMIT,
+    ),
+  }
+}

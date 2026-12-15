@@ -22,6 +22,10 @@ const integrationID = Integration.ID.make("griphub")
 const modelPackage = "@opencode/ai/providers/openai-compatible"
 const cloud = "https://griphubrouter.web.id"
 const keyEnv = "GRIPHUB_API_KEY"
+// Billing is live: the request history arrives every five seconds, the balance every thirty. The file is only rewritten
+// for a real change (or a slow heartbeat), never on every idle poll.
+const billingInterval = "5 seconds"
+const balanceInterval = "30 seconds"
 
 const Count = Schema.optional(Schema.NullOr(Schema.Number))
 const Bool = Schema.optional(Schema.NullOr(Schema.Boolean))
@@ -99,6 +103,7 @@ const Rate = Schema.Struct({
   stockStatus: Schema.optional(Schema.NullOr(Schema.String)),
 })
 const decodeRate = Schema.decodeUnknownOption(Rate)
+const BillingList = Schema.Struct({ items: Schema.Array(Schema.Unknown) })
 
 type Discovered = {
   readonly id: string
@@ -177,6 +182,19 @@ export const GriphubPlugin = define({
       keyHash: undefined as string | undefined,
       at: 0,
     }
+    // Billing lives in a pure state object until a publish copies it into the snapshot. Pollers bind to the key they
+    // adopted, so a switch drops the previous account's history before reading the next one.
+    let billing = GriphubUsage.initial
+    let billingKey: string | undefined
+    let billingPolledAt = 0
+    let billingPublishedAt = 0
+    let billingPublishedChangedAt = 0
+    const resetBilling = () => {
+      billing = GriphubUsage.initial
+      billingPolledAt = 0
+      billingPublishedAt = 0
+      billingPublishedChangedAt = 0
+    }
     // A scheduled retry belongs to the key that scheduled it. A switch or logout clears the map, so the next account
     // starts with its own two attempts instead of inheriting the previous account's budget.
     const retries = new Map<string, { attempts: number; pending: boolean }>()
@@ -188,7 +206,16 @@ export const GriphubPlugin = define({
       usage.keyHash = undefined
       usage.at = 0
       retries.clear()
+      resetBilling()
+      billingKey = undefined
     }
+    const billingView = (now: number): GriphubUsage.Billing => ({
+      // A state nobody touched yet is as fresh as this write; after that it carries the last real change.
+      updatedAt: new Date(billing.changedAt > 0 ? billing.changedAt : now).toISOString(),
+      ...(billingPolledAt > 0 ? { polledAt: new Date(billingPolledAt).toISOString() } : {}),
+      requests: billing.requests,
+      sessions: GriphubUsage.pruneSessions(billing.sessions),
+    })
     // The local snapshot is a best-effort mirror for clients that cannot reach the plugin protocol: a write failure
     // never fails a refresh, and unknown account fields stay null. It is bound to the current key by its fingerprint.
     const publish = Effect.fnUntraced(function* () {
@@ -204,9 +231,18 @@ export const GriphubPlugin = define({
           const now = yield* Clock.currentTimeMillis
           // A switch may have deleted the file while this fiber waited; never resurrect the previous account's snapshot.
           if (usage.keyHash !== keyHash) return
+          billingPublishedAt = now
+          billingPublishedChangedAt = billing.changedAt
           yield* GriphubUsage.write(fs, {
             directory: global.data,
-            snapshot: GriphubUsage.snapshot({ now, keyHash, balanceAt, usage: value, models }),
+            snapshot: GriphubUsage.snapshot({
+              now,
+              keyHash,
+              balanceAt,
+              usage: value,
+              models,
+              billing: billingView(now),
+            }),
           }).pipe(Effect.ignore)
         }),
       )
@@ -310,6 +346,77 @@ export const GriphubPlugin = define({
       )
     })
 
+    // The request history has its own endpoint and timer. The loop awaits each GET before sleeping, so a slow portal
+    // cannot stack polls; the balance refresh stays on the existing `refreshSnapshot` path behind the fetch gate.
+    const readBilling = Effect.fnUntraced(function* (apiKey: string) {
+      const body = yield* get(http, `${cloud}/api/user-usage/requests?limit=50`, apiKey, ctx.app).pipe(
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(BillingList)),
+        Effect.timeout("4 seconds"),
+        Effect.orElseSucceed(() => undefined),
+      )
+      if (!body) return undefined
+      return GriphubUsage.billingRequests(body.items)
+    })
+    // Replaces local estimates with the portal's invoice and applies delta updates for a changed request id.
+    const applyBilling = (incoming: readonly GriphubUsage.BillingRequest[], now: number) => {
+      billing = GriphubUsage.ingest(billing, incoming, now)
+      billingPolledAt = now
+    }
+    // The account the pollers are reading. Leaving one clears its history; the first bind only adopts the key, so a
+    // restored snapshot or a pending created during activation is not wiped by the first poll.
+    const syncBillingKey = (keyHash: string | undefined) => {
+      if (billingKey === keyHash) return
+      const previous = billingKey
+      billingKey = keyHash
+      if (previous !== undefined || keyHash === undefined) resetBilling()
+    }
+    const pollBilling = Effect.fnUntraced(function* () {
+      while (true) {
+        const { apiKey } = yield* active()
+        const keyHash = apiKey ? SharedCache.fingerprint(apiKey) : undefined
+        syncBillingKey(keyHash)
+        if (apiKey && keyHash) {
+          const requests = yield* readBilling(apiKey).pipe(Effect.orElseSucceed(() => undefined))
+          const now = yield* Clock.currentTimeMillis
+          // A switch while the GET was in flight belongs to another account; never apply its answer. Comparing against
+          // both the read's key and the poller's binding closes the window where a balance tick adopts a new key first.
+          const current = yield* active()
+          const stillCurrent =
+            current.apiKey !== undefined &&
+            SharedCache.fingerprint(current.apiKey) === keyHash &&
+            billingKey === keyHash &&
+            usage.keyHash === keyHash
+          if (requests && stillCurrent) {
+            applyBilling(requests, now)
+            if (
+              GriphubUsage.billingPublishDue({
+                changedAt: billing.changedAt,
+                publishedChangedAt: billingPublishedChangedAt,
+                publishedAt: billingPublishedAt,
+                now,
+              })
+            )
+              yield* publish()
+          }
+        }
+        yield* Effect.sleep(billingInterval)
+      }
+    })
+    const pollBalance = Effect.fnUntraced(function* () {
+      while (true) {
+        // The activation path already refreshed the balance; waiting first avoids a duplicate cold-read.
+        yield* Effect.sleep(balanceInterval)
+        const now = yield* Clock.currentTimeMillis
+        const { apiKey } = yield* active()
+        const keyHash = apiKey ? SharedCache.fingerprint(apiKey) : undefined
+        syncBillingKey(keyHash)
+        if (!apiKey || !keyHash) continue
+        // A recent live read is already fresh; otherwise take the same serialized path as every other snapshot fill.
+        if (GriphubUsage.cacheValid({ at: usage.at, now, keyHash: usage.keyHash, currentKeyHash: keyHash })) continue
+        yield* refreshSnapshot().pipe(Effect.ignore)
+      }
+    })
+
     // The catalog is refreshed here rather than through the interval: a key saved by /connect can be visible before the
     // portal has priced it, and waiting ten minutes would leave a fallback catalog (wrong context) and a null balance
     // on screen. The holder is assigned once ProviderRefresh has started, so a retry always has a catalog load to run.
@@ -326,13 +433,15 @@ export const GriphubPlugin = define({
         state: keyHash ? retries.get(keyHash) : undefined,
       })
       if (plan.type === "skip" || !keyHash) return
-      retries.set(keyHash, { attempts: plan.attempts, pending: true })
+      const token = { attempts: plan.attempts, pending: true }
+      retries.set(keyHash, token)
       yield* Effect.sleep(plan.delay).pipe(
         Effect.andThen(
           Effect.gen(function* () {
-            // A switch may have cleared the map while this fiber slept; the new key has its own schedule.
-            const scheduled = retries.get(keyHash)
-            if (scheduled) scheduled.pending = false
+            // A switch, logout or a successful load replaces/removes the token while this fiber sleeps; only the
+            // scheduling that still owns the map entry may run.
+            if (retries.get(keyHash) !== token) return
+            token.pending = false
             // Re-resolve at retry time: the credential may have changed, and only the key that scheduled this may run.
             const current = yield* active()
             if (!current.apiKey || SharedCache.fingerprint(current.apiKey) !== keyHash) return
@@ -385,7 +494,7 @@ export const GriphubPlugin = define({
     )
 
     // Each step's invoice. OpenCode reports reasoning and the cache counters separately from input/output, while the
-    // portal bills all of them. Only the in-flight step map is kept: the local balance itself is the running total.
+    // portal bills all of them. The billing pending keeps the dispatch time for matching.
     const steps = new Map<string, { readonly sessionID: string; readonly model: Model.Ref }>()
     yield* ctx.event
       .subscribe({
@@ -398,14 +507,29 @@ export const GriphubPlugin = define({
               for (const [id, step] of steps) {
                 if (step.sessionID === event.data.sessionID) steps.delete(id)
               }
+              billing = GriphubUsage.forgetSession(
+                billing,
+                event.data.sessionID,
+                yield* Clock.currentTimeMillis,
+              )
               return
             }
             if (event.type === "session.step.started") {
-              if (event.data.model.providerID === providerID)
+              if (event.data.model.providerID === providerID) {
                 steps.set(event.data.assistantMessageID, {
                   sessionID: event.data.sessionID,
                   model: event.data.model,
                 })
+                // The pending exists before the step ends, so a fast request row can claim it immediately.
+                billing = GriphubUsage.startStep(billing, {
+                  stepID: event.data.assistantMessageID,
+                  sessionID: event.data.sessionID,
+                  model: event.data.model.id,
+                  started: event.data.started,
+                  credentialID: event.data.credentialID,
+                  keyHash: usage.keyHash,
+                })
+              }
               return
             }
             const step = steps.get(event.data.assistantMessageID)
@@ -413,7 +537,10 @@ export const GriphubPlugin = define({
             if (!step || step.model.providerID !== providerID) return
             // A failed step is still billed when the provider reported the tokens it consumed.
             const tokens = event.data.tokens
-            if (!tokens) return
+            if (!tokens) {
+              billing = GriphubUsage.dropStep(billing, event.data.assistantMessageID)
+              return
+            }
             const rate = discovered.value?.models.find((item) => item.id === step.model.id)
             const credits = GriphubBudget.cost(
               tokens,
@@ -423,12 +550,24 @@ export const GriphubPlugin = define({
               },
               usage.value?.discountRate,
             )
-            // Keep the short-lived balance honest between portal reads; `credits` is already the discounted invoice.
-            if (usage.value?.balance == null) return
-            usage.value = { ...usage.value, balance: Math.max(0, usage.value.balance - credits) }
-            // Writing per step would race the background refresh and rewrite the file constantly. Throttle the
-            // mirrored balance; publish itself ignores write failures, so a failed mirror never fails the step.
+            // The session total is optimistic until the portal request history reconciles it.
             const now = yield* Clock.currentTimeMillis
+            billing = GriphubUsage.endStep(billing, {
+              stepID: event.data.assistantMessageID,
+              credits,
+              tokens: {
+                input: tokens.input,
+                output: tokens.output,
+                reasoning: tokens.reasoning,
+                cache: tokens.cache.read + tokens.cache.write,
+              },
+              now,
+            })
+            // Keep the short-lived balance honest between portal reads; `credits` is already the discounted invoice.
+            if (usage.value?.balance != null)
+              usage.value = { ...usage.value, balance: Math.max(0, usage.value.balance - credits) }
+            // Writing per step would race the background refresh and rewrite the file constantly. Throttle the
+            // mirrored balance and billing; publish itself ignores write failures, so a failed mirror never fails the step.
             if (!GriphubUsage.publishDue(publishedAt, now)) return
             yield* publishSoon()
           }),
@@ -457,6 +596,14 @@ export const GriphubPlugin = define({
         usage.balanceAt = Number.isFinite(balanceAt) ? balanceAt : 0
         usage.live = false
         usage.liveAt = 0
+        // Restore the previous run's history instead of losing every session total on restart.
+        if (restored.billing) {
+          billing = GriphubUsage.hydrate(restored.billing)
+          billingKey = keyHash
+          billingPolledAt = restored.billing.polledAt ? Date.parse(restored.billing.polledAt) : 0
+          billingPublishedAt = Date.parse(restored.billing.updatedAt) || 0
+          billingPublishedChangedAt = billing.changedAt
+        }
       }
       usage.keyHash = keyHash
       // Only /v1/models and model-status block activation. /api/user-usage is the slowest endpoint (seconds), so it is
@@ -474,6 +621,9 @@ export const GriphubPlugin = define({
     })
     discovered.value = initial
     yield* refreshSnapshot().pipe(Effect.forkScoped({ startImmediately: true }))
+    // Live billing for as long as the plugin is active; both fibers stop with the plugin scope.
+    yield* pollBilling().pipe(Effect.forkScoped({ startImmediately: true }))
+    yield* pollBalance().pipe(Effect.forkScoped({ startImmediately: true }))
 
     // ProviderRefresh's own warm-up returns the seed above; its interval refresh then reads fresh prices and stock.
     const skipWarmup = { pending: true }
@@ -518,6 +668,17 @@ export const GriphubPlugin = define({
         usage.live = GriphubUsage.stillLive({ live: true, liveAt: loaded.usageAt }, yield* Clock.currentTimeMillis)
         if (usage.live) usage.liveAt = loaded.usageAt
       }
+      // A successful load with a priced catalog and a live balance clears the retry budget instead of leaving the key
+      // marked as transiently incomplete until the next account switch.
+      if (
+        usage.live &&
+        !catalogNeedsRetry(
+          models,
+          usage.value ? { balance: usage.value.balance, balanceAt: usage.balanceAt } : undefined,
+          true,
+        )
+      )
+        retries.delete(keyHash)
       const value = { key, baseURL: `${cloud}/v1`, models }
       discovered.value = value
       yield* publishSoon()

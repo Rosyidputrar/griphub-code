@@ -21,8 +21,11 @@ export type Rate = {
 export const minimumCredits = 0.01
 
 const six = (value: number) => Math.round(value * 1e6) / 1e6
-const fraction = (value: number | null | undefined) =>
-  typeof value === "number" && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0
+// The portal reports a fraction (0.03 == 3%), but a value above 1 is still a percentage rather than a full discount.
+const fraction = (value: number | null | undefined) => {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 0
+  return Math.min(1, Math.max(0, value > 1 ? value / 100 : value))
+}
 
 /** The portal bills every reported counter, including reasoning which OpenCode excludes from `output`. */
 export const billedTokens = (tokens: Tokens) =>

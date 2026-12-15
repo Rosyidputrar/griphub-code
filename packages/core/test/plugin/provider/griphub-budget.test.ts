@@ -51,6 +51,10 @@ describe("griphub budget", () => {
     expect(cost(tokens(500_000, 0), rate(4, 0), 0.03)).toBe(1.94)
   })
 
+  test("treats a discount above 1 as a percentage instead of a full discount", () => {
+    expect(cost(tokens(500_000, 0), rate(4, 0), 3)).toBe(1.94)
+  })
+
   test("keeps the floor when the discounted volume is lower", () => {
     expect(cost(tokens(5_000, 0), rate(4, 0.1), 0.03)).toBe(0.1)
   })
