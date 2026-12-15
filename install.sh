@@ -2,7 +2,7 @@
 # Installer GripHub untuk Linux dan macOS.
 #
 # Pakai cepat:
-#   curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.2/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.3/install.sh | sh
 #
 # Override lewat env:
 #   GRIPHUB_VERSION      versi rilis tanpa awalan "v" (kosong = latest)

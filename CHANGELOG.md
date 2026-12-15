@@ -54,6 +54,18 @@ Tema brand menjadi default dan biaya ditampilkan dalam Rupiah.
 - Memakai peran warna brand untuk status dan uang.
 - Memakai perintah `griphub` dan menampilkan biaya dalam Rupiah.
 
+## 0.3.3 — 2026-12-15
+
+Perbaikan tinjau ulang kedua.
+
+- **Updater**: feed hanya menerima paket Griphub dengan nama persis (`griphub`, `griphub-code`, `@griphub/cli`) dan URL `https`; nilai lain ditolak sebelum deteksi method, tanpa fetch atau spawn.
+- **Rilis**: aset diunggah ke draft, diverifikasi, lalu baru dipublikasikan; kegagalan upload menghapus draft, bukan meninggalkan rilis parsial.
+- **CI**: setiap file test wajib harus ada (gagal bila hilang), suite provider core penuh dan test sync dijalankan, dan test boot 80x24 punya timeout eksplisit.
+- **UX**: kurs Rupiah divalidasi di satu helper (nilai negatif tidak lagi menghasilkan `Rp-…`); `pair`, `service`, ACP, dan help CLI memakai nama `griphub`.
+- **Katalog**: `GRIPHUB_BASE` wajib https (http hanya loopback) dan error tidak lagi mencetak body respons.
+- **Installer**: perintah di README/GRIPHUB dipin ke tag rilis; `GRIPHUB_VERIFY_ATTESTATION=1` memverifikasi provenance dengan `gh` bila tersedia.
+- **Housekeeping**: tiga patch basi dihapus; `GRIPHUB.md` menjadi penunjuk singkat ke README.
+
 ## 0.3.2 — 2026-12-15
 
 Perbaikan dari review pra-rilis menyeluruh.
