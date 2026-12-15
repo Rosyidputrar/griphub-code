@@ -21,12 +21,14 @@ export type Snapshot = {
 }
 
 const FILE = "usage.json"
-const CREDIT_RUPIAH = 300
+/** Credits are priced in rupiah at Rp300 each. */
+export const CREDIT_RUPIAH = 300
 const POLL_INTERVAL = 5_000
 
 /** Past this age a balance is a last-known value instead of a live one. */
 export const BALANCE_MAX_AGE_MS = 10 * 60_000
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
+const creditFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 })
 
 const isRecord = (input: unknown): input is Record<string, unknown> =>
   typeof input === "object" && input !== null && !Array.isArray(input)
@@ -68,9 +70,14 @@ export async function read(target = Global.Path.data): Promise<Snapshot | undefi
   return parse(await Bun.file(file).json().catch(() => undefined))
 }
 
-/** Credits are priced in rupiah at Rp300 each. */
+/** The same as credits, in the rupiah the portal invoices. */
 export function formatRupiah(credits: number) {
   return `Rp${rupiah.format(credits * CREDIT_RUPIAH)}`
+}
+
+/** The portal's own unit, e.g. `46,04 kr`; two decimals keeps tiny balances readable. */
+export function formatCredits(value: number, withUnit = true) {
+  return `${creditFormat.format(value)}${withUnit ? " kr" : ""}`
 }
 
 /** Health of the selected model when the snapshot knows it, otherwise whether any model is healthy. */

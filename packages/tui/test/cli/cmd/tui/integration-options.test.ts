@@ -35,6 +35,16 @@ describe("integrationOptions", () => {
     ).toEqual(["opencode", "opencode-go", "openai", "anthropic", "github-copilot", "mistral", "custom-z"])
   })
 
+  test("puts GripHub first because its key is the first step for this client", () => {
+    expect(
+      integrationOptions([
+        integration({ id: "opencode", name: "OpenCode Zen" }),
+        integration({ id: "griphub", name: "GripHub Router" }),
+        integration({ id: "anthropic", name: "Anthropic" }),
+      ]).map((item) => item.id),
+    ).toEqual(["griphub", "opencode", "anthropic"])
+  })
+
   test("offers Claude Agent's sign-in from Anthropic's row, ahead of the API key", () => {
     const anthropic = integration({ id: "anthropic", name: "Anthropic", methods: [{ type: "key", label: "API key" }] })
     const claude = integration({

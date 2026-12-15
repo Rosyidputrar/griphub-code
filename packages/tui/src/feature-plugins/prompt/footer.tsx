@@ -9,6 +9,7 @@ import { createGoal, GoalStatus } from "./goal"
 import { busyCounts, busyTab } from "../../routes/session/composer/tabs"
 import { useConfig } from "../../config"
 import { usdIDR } from "../../util/griphub-rate"
+import { createGriphubUsage, CREDIT_RUPIAH, formatCredits, type Snapshot } from "../../griphub-usage"
 
 const GRIPHUB_USD_IDR = usdIDR()
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
@@ -19,8 +20,12 @@ export function PromptFooter(props: {
   mode: "normal" | "shell"
   showDetails: boolean
   hints?: boolean
+  /** Pins the usage line in tests and stories; null means "no snapshot" while production polls the shared file. */
+  snapshot?: Snapshot | null
 }) {
   const dimensions = useTerminalDimensions()
+  const usage = createGriphubUsage()
+  const currentUsage = () => (props.snapshot === undefined ? usage() : (props.snapshot ?? undefined))
   const [liveHovered, setLiveHovered] = createSignal(false)
   const counts = createMemo(() =>
     props.sessionID
@@ -34,16 +39,29 @@ export function PromptFooter(props: {
     if (!props.sessionID) return []
     const session = props.context.data.session.get(props.sessionID)
     if (!session) return []
-    const usage = contextUsage(
+    const context = contextUsage(
       props.context.data.session.message.list(props.sessionID),
       props.context.data.location.model.list(session.location),
       session.revert?.messageID,
     )
     const cost = props.context.data.session.cost(props.sessionID)
-    return [
-      usage ? formatContextUsage(usage.tokens, usage.percent) : undefined,
-      cost > 0 ? `≈Rp${rupiah.format(cost * GRIPHUB_USD_IDR)}` : undefined,
-    ].filter((item): item is string => Boolean(item))
+    const snapshot = currentUsage()
+    const model = snapshot?.models.find((item) => item.id === session.model?.id)
+    const floor = model?.floorCredits ?? undefined
+    const credits = (cost * GRIPHUB_USD_IDR) / CREDIT_RUPIAH
+    const remaining = snapshot?.balance
+    return promptFooterStatus({
+      width: dimensions().width,
+      context: context ? formatContextUsage(context.tokens, context.percent) : undefined,
+      credits:
+        cost > 0
+          ? `≈${formatCredits(credits)}${floor !== undefined && credits < floor ? " (floor)" : ""}`
+          : undefined,
+      floor: floor === undefined ? undefined : `min ${formatCredits(floor, false)}/req`,
+      balance: remaining == null ? undefined : `sisa ${formatCredits(remaining)}`,
+      // Credits supersede the rupiah estimate when a snapshot priced the session; without one it is all we have.
+      rupiah: snapshot || cost <= 0 ? undefined : `≈Rp${rupiah.format(cost * GRIPHUB_USD_IDR)}`,
+    })
   })
   const live = createMemo(() => [scripts(), subagents(), shells()].filter((item): item is string => Boolean(item)))
   const goal = createGoal(props.context, () => props.sessionID)
@@ -160,13 +178,48 @@ export default Plugin.define({
 function promptFooterLayout(input: { width: number; usage: string[]; shortcuts: string[] }) {
   const usage = input.usage.join(" · ")
   const shortcuts = input.shortcuts.join(" · ")
-  const available = Math.max(0, input.width - Math.min(28, Math.floor(input.width / 2)))
-  if (usage && shortcuts && stringWidth(`${usage} · ${shortcuts}`) <= available) {
+  if (usage && shortcuts && stringWidth(`${usage} · ${shortcuts}`) <= input.width) {
     return { usage: true, shortcuts: true }
   }
-  if (usage && stringWidth(usage) <= available) return { usage: true, shortcuts: false }
-  if (!usage && shortcuts && stringWidth(shortcuts) <= available) return { usage: false, shortcuts: true }
+  // A long usage line still owns the row; it only costs the shortcut hints.
+  if (usage && stringWidth(usage) <= input.width) return { usage: true, shortcuts: false }
+  if (!usage && shortcuts && stringWidth(shortcuts) <= input.width) return { usage: false, shortcuts: true }
   return { usage: false, shortcuts: false }
+}
+
+/**
+ * The session estimate and the remaining balance outrank the context and the floor when the footer is narrow; the floor
+ * and the rupiah estimate fill whatever width is left.
+ */
+function promptFooterStatus(input: {
+  width: number
+  context?: string
+  credits?: string
+  floor?: string
+  balance?: string
+  rupiah?: string
+}) {
+  const parts = {
+    context: input.context,
+    credits: input.credits,
+    floor: input.floor,
+    balance: input.balance,
+    rupiah: input.rupiah,
+  }
+  const order = ["context", "credits", "floor", "balance", "rupiah"] as const
+  const kept = new Set<(typeof order)[number]>()
+  if (parts.credits) kept.add("credits")
+  if (!kept.size && parts.context) kept.add("context")
+  const fits = () =>
+    stringWidth(
+      order.flatMap((key) => (kept.has(key) && parts[key] ? [parts[key]] : [])).join(" · "),
+    ) <= Math.max(0, input.width - 8)
+  for (const key of ["balance", "context", "floor", "rupiah"] as const) {
+    if (!parts[key]) continue
+    kept.add(key)
+    if (!fits()) kept.delete(key)
+  }
+  return order.flatMap((key) => (kept.has(key) && parts[key] ? [parts[key]] : []))
 }
 
 function label(count: number, noun: string) {

@@ -49,14 +49,16 @@ import {
 } from "../util/form"
 
 const INTEGRATION_PRIORITY: Record<string, number> = {
-  opencode: 0,
-  "opencode-go": 1,
-  "google-ai-plan": 2,
-  openai: 3,
-  anthropic: 4,
-  "claude-agent": 5,
-  "github-copilot": 6,
-  google: 7,
+  // GripHub leads because its key flow is this client's first step; the rest keep their relative order.
+  griphub: 0,
+  opencode: 1,
+  "opencode-go": 2,
+  "google-ai-plan": 3,
+  openai: 4,
+  anthropic: 5,
+  "claude-agent": 6,
+  "github-copilot": 7,
+  google: 8,
 }
 
 // Claude Agent is its own integration and provider. Anthropic's row offers its sign-in and lists its account, since

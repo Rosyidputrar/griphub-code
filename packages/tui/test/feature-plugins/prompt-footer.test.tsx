@@ -5,6 +5,7 @@ import { testRender } from "@opentui/solid"
 import type { Context } from "@opencode/plugin/tui/context"
 import { createSignal } from "solid-js"
 import { PromptFooter } from "../../src/feature-plugins/prompt/footer"
+import type { Snapshot } from "../../src/griphub-usage"
 
 test("prompt footer separates simultaneous subagent, shell, and usage status", async () => {
   const color = RGBA.fromInts(200, 200, 200)
@@ -44,7 +45,7 @@ test("prompt footer separates simultaneous subagent, shell, and usage status", a
     },
   } as unknown as Context
   const app = await testRender(
-    () => <PromptFooter context={context} sessionID="session" mode="normal" showDetails={true} />,
+    () => <PromptFooter context={context} sessionID="session" mode="normal" showDetails={true} snapshot={null} />,
     {
       width: 80,
       height: 2,
@@ -53,7 +54,7 @@ test("prompt footer separates simultaneous subagent, shell, and usage status", a
 
   try {
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("ctrl+j 1 subagent · 1 shell · ≈Rp16.500")
+    expect(app.captureCharFrame()).toContain("ctrl+j 1 subagent · 1 shell · ≈55 kr · ≈Rp16.500")
     expect(app.captureCharFrame()).toContain("ctrl+p command")
 
     await app.mockMouse.moveTo(2, 0)
@@ -72,7 +73,7 @@ test("prompt footer separates simultaneous subagent, shell, and usage status", a
 
     setActiveSubagent(false)
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("ctrl+j 1 shell · ≈Rp16.500")
+    expect(app.captureCharFrame()).toContain("ctrl+j 1 shell · ≈55 kr · ≈Rp16.500")
     await app.mockMouse.click(2, 0)
     await app.mockMouse.click(9, 0)
     expect(dispatched.slice(-2)).toEqual([
@@ -132,7 +133,7 @@ test("prompt footer can hide details", async () => {
   const app = await testRender(
     () => (
       <box width="100%" flexDirection="row" justifyContent="space-between" gap={2}>
-        <PromptFooter context={context} sessionID={sessionID()} mode="normal" showDetails={showDetails()} />
+        <PromptFooter context={context} sessionID={sessionID()} mode="normal" showDetails={showDetails()} snapshot={null} />
       </box>
     ),
     {
@@ -143,7 +144,7 @@ test("prompt footer can hide details", async () => {
 
   try {
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("1.0K (10%) · ≈Rp16.500")
+    expect(app.captureCharFrame()).toContain("1.0K (10%) · ≈55 kr · ≈Rp16.500")
     expect(app.captureCharFrame()).toContain("ctrl+p command")
 
     setShowDetails(false)
@@ -160,6 +161,140 @@ test("prompt footer can hide details", async () => {
     app.renderer.destroy()
   }
 })
+
+test("prompt footer prices the session in credits and shows the remaining balance and floor", async () => {
+  const snapshot: Snapshot = {
+    updatedAt: new Date().toISOString(),
+    balanceAt: new Date().toISOString(),
+    balance: 46.04,
+    discountRate: null,
+    creditExpiresAt: null,
+    models: [{ id: "glm-5.4", healthy: true, creditsPerMillion: 2, floorCredits: 0.01 }],
+  }
+  const context = pricedContext(0.002181818181818182)
+  const app = await testRender(
+    () => (
+      <PromptFooter
+        context={context}
+        sessionID="session"
+        mode="normal"
+        showDetails={true}
+        snapshot={snapshot}
+      />
+    ),
+    { width: 80, height: 2 },
+  )
+
+  try {
+    await app.renderOnce()
+    expect(app.captureCharFrame()).toContain("5.7K (3%) · ≈0,12 kr · min 0,01/req · sisa 46,04 kr")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("a narrow prompt footer keeps credits and the balance before the floor", async () => {
+  const snapshot: Snapshot = {
+    updatedAt: new Date().toISOString(),
+    balanceAt: new Date().toISOString(),
+    balance: 46.04,
+    discountRate: null,
+    creditExpiresAt: null,
+    models: [{ id: "glm-5.4", healthy: true, creditsPerMillion: 2, floorCredits: 0.01 }],
+  }
+  const app = await testRender(
+    () => (
+      <PromptFooter
+        context={pricedContext(0.002181818181818182)}
+        sessionID="session"
+        mode="normal"
+        showDetails={true}
+        snapshot={snapshot}
+      />
+    ),
+    { width: 40, height: 2 },
+  )
+
+  try {
+    await app.renderOnce()
+    const frame = app.captureCharFrame()
+    expect(frame).toContain("≈0,12 kr · sisa 46,04 kr")
+    expect(frame).not.toContain("min 0,01/req")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("a session estimate below the model floor is labeled as the floor", async () => {
+  const snapshot: Snapshot = {
+    updatedAt: new Date().toISOString(),
+    balanceAt: new Date().toISOString(),
+    balance: 46.04,
+    discountRate: null,
+    creditExpiresAt: null,
+    models: [{ id: "glm-5.4", healthy: true, creditsPerMillion: 2, floorCredits: 0.5 }],
+  }
+  const app = await testRender(
+    () => (
+      <PromptFooter
+        context={pricedContext(0.002181818181818182)}
+        sessionID="session"
+        mode="normal"
+        showDetails={true}
+        snapshot={snapshot}
+      />
+    ),
+    { width: 80, height: 2 },
+  )
+
+  try {
+    await app.renderOnce()
+    const frame = app.captureCharFrame()
+    expect(frame).toContain("≈0,12 kr (floor)")
+    expect(frame).toContain("min 0,5/req")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+function pricedContext(cost: number) {
+  const color = RGBA.fromInts(200, 200, 200)
+  return {
+    location: { directory: "/workspace" },
+    theme: { text: { base: color, muted: color } },
+    keymap: { shortcuts: (id: string) => (id === "command.palette.show" ? ["ctrl+p"] : []) },
+    client: { rpc: () => ({ get: () => Promise.resolve(null), events: { on: () => () => {} } }) },
+    data: {
+      on: () => () => {},
+      session: {
+        family: () => ["session"],
+        status: () => "idle",
+        get: () => ({
+          id: "session",
+          location: { directory: "/workspace" },
+          model: { providerID: "griphub", id: "glm-5.4" },
+        }),
+        cost: () => cost,
+        message: {
+          list: () => [
+            {
+              id: "message",
+              type: "assistant",
+              model: { providerID: "griphub", id: "glm-5.4" },
+              tokens: { input: 5_700, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            },
+          ],
+        },
+      },
+      job: { list: () => [] },
+      shell: { list: () => [] },
+      location: {
+        model: { list: () => [{ providerID: "griphub", id: "glm-5.4", limit: { context: 190_000 } }] },
+      },
+    },
+  } as unknown as Context
+}
+
 
 test("prompt footer can hide shortcut hints", async () => {
   const color = RGBA.fromInts(200, 200, 200)
@@ -192,7 +327,7 @@ test("prompt footer can hide shortcut hints", async () => {
   const app = await testRender(
     () => (
       <box width="100%" flexDirection="row" justifyContent="space-between" gap={2}>
-        <PromptFooter context={context} sessionID="session" mode="normal" showDetails={true} hints={hints()} />
+        <PromptFooter context={context} sessionID="session" mode="normal" showDetails={true} hints={hints()} snapshot={null} />
       </box>
     ),
     { width: 80, height: 1 },
@@ -259,7 +394,7 @@ test("prompt footer shows the session's goal without its objective and opens it 
     },
   } as unknown as Context
   const app = await testRender(
-    () => <PromptFooter context={context} sessionID="session" mode="normal" showDetails={true} />,
+    () => <PromptFooter context={context} sessionID="session" mode="normal" showDetails={true} snapshot={null} />,
     { width: 80, height: 2 },
   )
 
@@ -339,7 +474,7 @@ test("prompt footer counts scripts, subagents with jobs, and shells and opens th
     },
   } as unknown as Context
   const app = await testRender(
-    () => <PromptFooter context={context} sessionID="session" mode="normal" showDetails={false} />,
+    () => <PromptFooter context={context} sessionID="session" mode="normal" showDetails={false} snapshot={null} />,
     { width: 80, height: 2 },
   )
 

@@ -19,7 +19,7 @@ import { FadeInText } from "../component/fade-in-text"
 import { Stack } from "../design/primitives"
 import { densityFor, gap, measureFor, space } from "../design/tokens"
 import { copy } from "../copy"
-import { createGriphubUsage, formatRupiah, health, isBalanceStale, type Snapshot } from "../griphub-usage"
+import { createGriphubUsage, formatCredits, formatRupiah, health, isBalanceStale, type Snapshot } from "../griphub-usage"
 
 const placeholder = {
   normal: copy.prompt.home,
@@ -175,14 +175,15 @@ export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?
     <Show when={props.usage}>
       {(usage) => {
         const state = () => health(usage().models, props.model)
-        const balance = () => {
-          const value = usage().balance
-          return value === null ? undefined : formatRupiah(value)
-        }
+        const balance = () => usage().balance
         const stale = () => isBalanceStale(usage(), Date.now())
         const label = () => {
-          if (balance() === undefined) return "saldo tidak diketahui"
-          return stale() ? `saldo terakhir ${balance()}` : `saldo ${balance()}`
+          const value = balance()
+          if (value === null) return "saldo tidak diketahui"
+          // The portal's credits lead; rupiah stays as the familiar conversion of the same balance.
+          return stale()
+            ? `saldo terakhir ${formatCredits(value)} / ${formatRupiah(value)}`
+            : `saldo ${formatCredits(value)} · ${formatRupiah(value)}`
         }
         return (
           <text fg={theme.text.muted}>
@@ -197,7 +198,7 @@ export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?
             {" · "}
             <span
               style={{
-                fg: balance() !== undefined && !stale() ? theme.text.feedback.warning.base : theme.text.muted,
+                fg: balance() !== null && !stale() ? theme.text.feedback.warning.base : theme.text.muted,
               }}
             >
               {label()}

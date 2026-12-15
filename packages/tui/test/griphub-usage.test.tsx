@@ -7,6 +7,7 @@ import {
   accept,
   balanceAge,
   BALANCE_MAX_AGE_MS,
+  formatCredits,
   formatRupiah,
   health,
   initial,
@@ -57,6 +58,14 @@ async function frame(usage?: Snapshot, props: { model?: string; effort?: string 
 test("credits convert to rupiah at Rp300 each", () => {
   expect(formatRupiah(46.5)).toBe("Rp13.950")
   expect(formatRupiah(0)).toBe("Rp0")
+})
+
+test("credits keep two decimals and the portal's unit", () => {
+  expect(formatCredits(46.04)).toBe("46,04 kr")
+  expect(formatCredits(0.01)).toBe("0,01 kr")
+  expect(formatCredits(46.5)).toBe("46,5 kr")
+  expect(formatCredits(41)).toBe("41 kr")
+  expect(formatCredits(0.01, false)).toBe("0,01")
 })
 
 test("parse keeps a valid snapshot and tolerates a missing balance", () => {
@@ -134,6 +143,7 @@ test("the status line shows the balance and health from a snapshot", async () =>
   const output = await frame(snapshot)
   expect(output).toContain("● up")
   expect(output).toContain("saldo")
+  expect(output).toContain("46,5 kr")
   expect(output).toContain("Rp13.950")
 })
 
@@ -145,12 +155,12 @@ test("the status line stays hidden without a snapshot", async () => {
 
 test("the status line appends the selected model and effort", async () => {
   const output = await frame(snapshot, { model: "glm-5.4", effort: "high" })
-  expect(output.trim()).toBe("● up · saldo Rp13.950 · glm-5.4 · high")
+  expect(output.trim()).toBe("● up · saldo 46,5 kr · Rp13.950 · glm-5.4 · high")
 })
 
 test("unknown model and effort are omitted from the status line", async () => {
   const output = await frame(snapshot)
-  expect(output.trim()).toBe("● up · saldo Rp13.950")
+  expect(output.trim()).toBe("● up · saldo 46,5 kr · Rp13.950")
 })
 
 test("an old balance reads as a last-known value, and the selected model sets health", async () => {
@@ -164,16 +174,16 @@ test("an old balance reads as a last-known value, and the selected model sets he
     ],
   }
   expect((await frame(stale, { model: "glm-5.4" })).trim()).toBe(
-    "○ down · saldo terakhir Rp12.300 · glm-5.4",
+    "○ down · saldo terakhir 41 kr / Rp12.300 · glm-5.4",
   )
   expect((await frame(stale, { model: "glm-5.3-flash" })).trim()).toBe(
-    "● up · saldo terakhir Rp12.300 · glm-5.3-flash",
+    "● up · saldo terakhir 41 kr / Rp12.300 · glm-5.3-flash",
   )
 })
 
 test("an unknown balance time is stale and a missing balance has no amount", async () => {
   const unknown: Snapshot = { ...snapshot, balanceAt: null, balance: 41 }
-  expect((await frame(unknown)).trim()).toBe("● up · saldo terakhir Rp12.300")
+  expect((await frame(unknown)).trim()).toBe("● up · saldo terakhir 41 kr / Rp12.300")
 
   const missing: Snapshot = { ...snapshot, balanceAt: null, balance: null }
   expect((await frame(missing)).trim()).toBe("● up · saldo tidak diketahui")
