@@ -54,6 +54,12 @@ Tema brand menjadi default dan biaya ditampilkan dalam Rupiah.
 - Memakai peran warna brand untuk status dan uang.
 - Memakai perintah `griphub` dan menampilkan biaya dalam Rupiah.
 
+## 0.3.4 — 2026-12-15
+
+Perbaikan installer untuk verifikasi atestasi opsional.
+
+- `GRIPHUB_VERIFY_ATTESTATION=1` tidak lagi gagal hanya karena `gh` terlalu lama: installer mendeteksi dukungan subcommand `attestation`; bila tidak ada, verifikasi dilewati dengan peringatan. Bila `gh` mendukung dan verifikasi gagal, instalasi tetap dibatalkan.
+
 ## 0.3.3 — 2026-12-15
 
 Perbaikan tinjau ulang kedua.
