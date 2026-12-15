@@ -1,63 +1,15 @@
 # GripHub
 
-GripHub adalah klien terminal (TUI) untuk GripHubRouter. Dokumen ini menjelaskan cara memasang, menjalankan, dan memperbarui GripHub.
+Panduan lengkap — pasang, konfigurasi, keamanan, dan kredit — ada di [README.md](README.md).
 
-## Pasang
-
-Linux / macOS (satu baris):
-
+Linux / macOS:
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/griphub-v0/install.sh | sh
-```
-
-Windows (PowerShell, satu baris):
-
-```powershell
-irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/griphub-v0/install.ps1 | iex
-```
-
-Installer mengunduh arsip rilis, memverifikasi `SHA256SUMS`, lalu memasang binary `griphub`. Linux/macOS memasang ke `~/.local/bin` (tanpa root); Windows memasang ke `%LOCALAPPDATA%\griphub` dan menambahkan direktori itu ke PATH user.
-
-Opsi lain:
-
-```sh
-# versi tertentu
-curl -fsSL .../install.sh | sh -s -- --version 0.1.0
-
-# direktori lain
-GRIPHUB_INSTALL_DIR="$HOME/bin" sh install.sh
-```
-
-Jika `~/.local/bin` belum ada di `PATH`, installer akan mencetak baris `export PATH=...` untuk ditambahkan sendiri ke file shell.
-
-## Konfigurasi
-
-Set API key:
-
-```sh
-export GRIPHUB_API_KEY="ghr_..."
+curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.2/install.sh | sh
 ```
 
 Windows (PowerShell):
-
 ```powershell
-$env:GRIPHUB_API_KEY = "ghr_..."
-# permanen untuk user:
-[Environment]::SetEnvironmentVariable('GRIPHUB_API_KEY', 'ghr_...', 'User')
+irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.2/install.ps1 | iex
 ```
 
-Konfigurasi GripHub disimpan di `~/.config/griphub`. Di Windows, direktori konfigurasi mengikuti `%APPDATA%`.
-
-## Jalankan
-
-```sh
-griphub
-```
-
-## Perbarui
-
-Instal ulang dengan perintah pemasangan yang sama. Installer selalu mengambil rilis terbaru (atau versi yang diminta) dan mengganti binary secara atomik.
-
-## Biaya
-
-Pemakaian GripHubRouter dihitung dalam kredit: **1 kredit = Rp300**.
+Kedua perintah memakai tag rilis `v0.3.2` yang tidak dipindahkan; untuk versi berikutnya ganti angka tag pada URL. Installer tetap mengunduh arsip rilis terbaru (atau sesuai `GRIPHUB_VERSION`).

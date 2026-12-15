@@ -2,7 +2,7 @@
 # Installer GripHub untuk Linux dan macOS.
 #
 # Pakai cepat:
-#   curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/griphub-v0/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.2/install.sh | sh
 #
 # Override lewat env:
 #   GRIPHUB_VERSION      versi rilis tanpa awalan "v" (kosong = latest)
@@ -10,6 +10,7 @@
 #   GRIPHUB_BASE_URL     basis URL rilis (default: GitHub releases griphub-code)
 #   GRIPHUB_LIB_DIR      opsional: salin file pendukung (mis. LICENSE) ke sini
 #   GRIPHUB_UNINSTALL    1 = lepas binary GripHub dari direktori tujuan
+#   GRIPHUB_VERIFY_ATTESTATION  1 = verifikasi atestasi arsip dengan `gh` (bila ada)
 #
 # Tidak perlu root. Installer tidak pernah memanggil sudo.
 
@@ -89,6 +90,8 @@ Variabel lingkungan:
   GRIPHUB_BASE_URL     Basis URL rilis.
   GRIPHUB_LIB_DIR      Opsional; direktori untuk file pendukung dari arsip.
   GRIPHUB_UNINSTALL    Set 1 untuk lepas pasang (sama seperti --uninstall).
+  GRIPHUB_VERIFY_ATTESTATION  Set 1 untuk verifikasi atestasi provenance dengan
+                       `gh` bila tersedia; tanpa `gh` langkah ini dilewati.
 
 Contoh:
   curl -fsSL .../install.sh | sh
@@ -261,6 +264,24 @@ validate_archive() {
   return 0
 }
 
+# Verifikasi atestasi provenance opsional. Default: lewati, sehingga `gh` tidak
+# menjadi dependency. Bila diminta tetapi `gh` tidak ada, instalasi tetap jalan.
+verify_attestation() {
+  _archive=$1
+  if [ "${GRIPHUB_VERIFY_ATTESTATION:-}" != 1 ]; then
+    return 0
+  fi
+  if ! command -v gh >/dev/null 2>&1; then
+    say "GRIPHUB_VERIFY_ATTESTATION=1, tetapi 'gh' tidak ditemukan; verifikasi atestasi dilewati."
+    return 0
+  fi
+  say "Memverifikasi atestasi provenance ..."
+  if ! gh attestation verify "$_archive" --repo Rosyidputrar/griphub-code >/dev/null 2>&1; then
+    die "Verifikasi atestasi gagal untuk $ASSET. Instalasi dibatalkan; tidak ada file yang diubah."
+  fi
+  say "Atestasi OK."
+}
+
 say "Mengunduh $ASSET dari $RELEASE_URL ..."
 download "$ARCHIVE_URL" "$TMP_DIR/$ASSET" || die "Gagal mengunduh $ARCHIVE_URL"
 download "$SUMS_URL" "$TMP_DIR/SHA256SUMS" || die "Gagal mengunduh $SUMS_URL"
@@ -270,6 +291,8 @@ EXPECTED=$(awk -v f="$ASSET" '$2 == f { print $1; exit }' "$TMP_DIR/SHA256SUMS")
 ACTUAL=$(sha256_of "$TMP_DIR/$ASSET")
 [ "$EXPECTED" = "$ACTUAL" ] || die "Checksum tidak cocok untuk $ASSET (harap: $EXPECTED, dapat: $ACTUAL)."
 say "Checksum OK."
+
+verify_attestation "$TMP_DIR/$ASSET"
 
 mkdir -p "$TMP_DIR/extract"
 validate_archive "$TMP_DIR/$ASSET" || die "Arsip $ASSET ditolak: entri tidak aman atau tipe tidak didukung."

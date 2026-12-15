@@ -1,11 +1,12 @@
 # Installer GripHub untuk Windows x64.
 #
 # Pakai cepat (PowerShell):
-#   irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/griphub-v0/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.2/install.ps1 | iex
 #
 # Override lewat env:
 #   GRIPHUB_VERSION      versi rilis tanpa awalan "v" (kosong = latest)
 #   GRIPHUB_BASE_URL     basis URL rilis (default: GitHub releases griphub-code)
+#   GRIPHUB_VERIFY_ATTESTATION  1 = verifikasi atestasi arsip dengan `gh` (bila ada)
 #
 # Tidak perlu admin: binary dipasang ke %LOCALAPPDATA%\griphub dan PATH user.
 
@@ -145,6 +146,22 @@ try {
         throw "Checksum tidak cocok untuk $Asset (harap: $expected, dapat: $actual)."
     }
     Write-Step "Checksum OK."
+
+    # Verifikasi atestasi provenance opsional; `gh` bukan dependency wajib.
+    if ($env:GRIPHUB_VERIFY_ATTESTATION -eq '1') {
+        $gh = Get-Command gh -ErrorAction SilentlyContinue
+        if ($gh) {
+            Write-Step "Memverifikasi atestasi provenance ..."
+            & $gh.Source attestation verify $ArchivePath --repo Rosyidputrar/griphub-code
+            if ($LASTEXITCODE -ne 0) {
+                throw "Verifikasi atestasi gagal untuk $Asset. Instalasi dibatalkan."
+            }
+            Write-Step "Atestasi OK."
+        }
+        else {
+            Write-Step "GRIPHUB_VERIFY_ATTESTATION=1, tetapi 'gh' tidak ditemukan; verifikasi atestasi dilewati."
+        }
+    }
 
     # Ekstrak ke staging supaya instalasi lama tidak tersentuh bila arsip rusak.
     Write-Step "Mengekstrak ke staging ..."

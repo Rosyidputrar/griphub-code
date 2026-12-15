@@ -62,7 +62,7 @@ Klien terminal (TUI) untuk **[GripHub Router](https://griphubrouter.web.id)** â€
 ### Linux / macOS
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/griphub-v0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.2/install.sh | sh
 ```
 
 Installer memasang ke `~/.local/bin/griphub`. Jika direktori itu belum ada di `PATH`, installer mencetak baris `export PATH=...` untuk ditambahkan sendiri.
@@ -70,7 +70,7 @@ Installer memasang ke `~/.local/bin/griphub`. Jika direktori itu belum ada di `P
 Versi tertentu:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/griphub-v0/install.sh | sh -s -- --version 0.3.2
+curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.2/install.sh | sh -s -- --version 0.3.2
 ```
 
 Direktori lain:
@@ -81,16 +81,15 @@ GRIPHUB_INSTALL_DIR="$HOME/bin" sh install.sh
 
 ### Pin versi dan verifikasi
 
-Perintah `curl`/`irm` di atas mengambil skrip dari branch `griphub-v0` yang **mutable**: isinya bisa berubah tanpa rilis baru. Untuk hasil yang dapat direproduksi:
+Perintah `curl`/`irm` di atas mengambil skrip installer dari tag rilis `v0.3.2`, bukan branch, sehingga isinya dapat direproduksi. Tag itu tidak dipindahkan; untuk versi berikutnya ganti angka tag pada URL.
 
-- Pin skrip ke commit tertentu, mis. `https://raw.githubusercontent.com/Rosyidputrar/griphub-code/<commit-sha>/install.sh`, bukan ke branch. (Tag `v0.x` dipakai bersama oleh rilis upstream opencode, jadi commit SHA lebih aman.)
 - Tentukan versi arsip saat memasang: `| sh -s -- --version 0.3.2` atau set `GRIPHUB_VERSION=0.3.2`.
-- Installer memverifikasi `SHA256SUMS` sebelum memasang. Atestasi provenance arsip dibuat oleh workflow rilis dan dapat dicek dengan `gh attestation verify <arsip> --repo Rosyidputrar/griphub-code`.
+- Installer memverifikasi `SHA256SUMS` sebelum memasang.
 
 ### Windows (PowerShell)
 
 ```powershell
-irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/griphub-v0/install.ps1 | iex
+irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.2/install.ps1 | iex
 ```
 
 Memasang ke `%LOCALAPPDATA%\griphub` dan menambahkan direktori itu ke `PATH` user (tanpa admin).
@@ -267,7 +266,7 @@ Detail: [CREDITS.md](CREDITS.md).
 - **Penyimpanan key**: API key GripHub disimpan sebagai teks biasa di database SQLite lokal, bukan di keychain OS. File database memakai mode `0600` di POSIX; di Windows izin mengikuti ACL profil pengguna. Jika mesin dipakai bersama, **rotate** key di dashboard GripHub.
 - **Snapshot saldo**: `usage.json` tidak memuat API key; isinya hanya saldo, tier, expiry, dan health model; mode `0600`; ditulis atomik (`.tmp` + rename).
 - **Redaksi best-effort**: nilai secret dari EnvSecret dan `GRIPHUB_API_KEY` diusahakan disamarkan dari output tool/shell menjadi `[REDACTED:<NAMA>]`. Ini bukan jaminan: prompt injection, perintah yang membaca environment lewat jalur tak terduga, atau agen yang tidak di-sandbox masih dapat membocorkan nilai. Rotasi key bila ada keraguan.
-- **Installer**: memverifikasi `SHA256SUMS` sebelum memasang.
+- **Installer**: memverifikasi `SHA256SUMS` sebelum memasang; set `GRIPHUB_VERIFY_ATTESTATION=1` untuk juga memverifikasi atestasi provenance dengan `gh` bila tersedia (didukung installer setelah rilis v0.3.2).
 - **Pembaruan**: auto-update mati secara default. Feed opt-in (`GRIPHUB_UPDATE_FEED`) hanya menerima paket griphub; tanpa feed, `griphub upgrade` berhenti dan tidak menghubungi situs opencode.
 - **Secret scan**: berjalan di CI untuk membantu mencegah key ter-commit, bukan pengganti rotasi.
 
@@ -279,7 +278,7 @@ Jika key pernah dibagikan/dipaste ke tempat tidak aman, **rotate** di dashboard 
 
 ```sh
 # pasang ulang versi terbaru (aman, memverifikasi checksum)
-curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/griphub-v0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.2/install.sh | sh
 
 # versi tertentu
 GRIPHUB_VERSION=0.3.2 sh install.sh
