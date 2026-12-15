@@ -54,6 +54,13 @@ Tema brand menjadi default dan biaya ditampilkan dalam Rupiah.
 - Memakai peran warna brand untuk status dan uang.
 - Memakai perintah `griphub` dan menampilkan biaya dalam Rupiah.
 
+## 0.3.5 — 2026-12-15
+
+Port background server dipilih otomatis.
+
+- Bila port service yang dikonfigurasi (atau port default) sedang dipakai proses lain, `griphub` memilih port bebas berikutnya, menyimpannya ke konfigurasi service, dan mencetak satu baris peringatan.
+- Service yang sudah berjalan tidak dipindahkan; hanya jalur managed autostart yang menyesuaikan port.
+
 ## 0.3.4 — 2026-12-15
 
 Perbaikan installer untuk verifikasi atestasi opsional.
