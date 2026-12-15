@@ -8,7 +8,7 @@ import { emptyThemeSource } from "./fixture/fixture"
 import { TestTuiContexts } from "./fixture/tui-environment"
 import { createTuiResolvedConfig } from "./fixture/tui-runtime"
 
-async function frame(props: { connected: boolean; loaded: boolean; compact?: boolean }) {
+async function frame(props: { compact?: boolean }) {
   const app = await testRender(
     () => (
       <TestTuiContexts>
@@ -29,18 +29,13 @@ async function frame(props: { connected: boolean; loaded: boolean; compact?: boo
   }
 }
 
-test("the hint is hidden once GripHub is connected", async () => {
-  const output = await frame({ connected: true, loaded: true })
-  expect(output.trim()).toBe("")
+test("the hint does not wait for the model catalog", async () => {
+  const output = await frame({})
+  expect(output).toContain("Hubungkan GripHub")
 })
 
-test("the hint is hidden while the model catalog is not loaded", async () => {
-  const output = await frame({ connected: false, loaded: false })
-  expect(output.trim()).toBe("")
-})
-
-test("a disconnected, loaded catalog shows the onboarding steps", async () => {
-  const output = await frame({ connected: false, loaded: true })
+test("a disconnected, empty catalog shows the onboarding steps", async () => {
+  const output = await frame({})
   expect(output).toContain("Hubungkan GripHub")
   expect(output).toContain("/connect")
   expect(output).toContain("API key")
@@ -51,7 +46,7 @@ test("a disconnected, loaded catalog shows the onboarding steps", async () => {
 const visibleLines = (output: string) => output.split("\n").filter((line) => line.trim().length > 0)
 
 test("the full hint uses five lines", async () => {
-  const output = await frame({ connected: false, loaded: true })
+  const output = await frame({})
   expect(visibleLines(output)).toHaveLength(5)
   expect(output).toContain("1. Jalankan")
   expect(output).toContain("2. Tempel API key GripHub")
@@ -59,7 +54,7 @@ test("the full hint uses five lines", async () => {
 })
 
 test("the compact hint uses only the title and the connect line", async () => {
-  const output = await frame({ connected: false, loaded: true, compact: true })
+  const output = await frame({ compact: true })
   const lines = visibleLines(output)
   expect(lines).toHaveLength(2)
   expect(lines[0]).toContain("Hubungkan GripHub")

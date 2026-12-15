@@ -66,7 +66,11 @@ const billing: Billing = {
 
 const billable: Snapshot = { ...snapshot, balance: 45.44, billing }
 
-async function frame(usage?: Snapshot, props: { model?: string; effort?: string } = {}, width = 80) {
+async function frame(
+  usage?: Snapshot,
+  props: { model?: string; effort?: string; connection?: "connected" | "disconnected" | "checking" } = {},
+  width = 80,
+) {
   const app = await testRender(
     () => (
       <TestTuiContexts>
@@ -258,10 +262,24 @@ test("the status line shows the balance and health from a snapshot", async () =>
   expect(output).toContain("Rp13.950")
 })
 
-test("the status line stays hidden without a snapshot", async () => {
+test("the status line stays hidden without a snapshot or a connection state", async () => {
   const output = await frame()
   expect(output).not.toContain("saldo")
   expect(output).not.toContain("Rp")
+})
+
+test("a connected home without a snapshot says the balance is loading", async () => {
+  expect((await frame(undefined, { connection: "connected" })).trim()).toBe("● … · memuat saldo…")
+  expect((await frame(undefined, { connection: "connected" }, 40)).trim()).toBe("● … · memuat saldo…")
+})
+
+test("a missing connection is named instead of an unknown balance", async () => {
+  expect((await frame(undefined, { connection: "disconnected" })).trim()).toBe("○ belum terhubung")
+  expect((await frame(undefined, { connection: "disconnected" }, 40)).trim()).toBe("○ belum terhubung")
+})
+
+test("an unfinished integration check is named without inventing a balance", async () => {
+  expect((await frame(undefined, { connection: "checking" })).trim()).toBe("○ memeriksa GripHub…")
 })
 
 test("the status line appends the selected model and effort", async () => {

@@ -9,7 +9,7 @@ import { useEditorContext } from "../context/editor"
 import { useData } from "../context/data"
 import { useLocation } from "../context/location"
 import { FormPrompt } from "./session/form"
-import { OnboardingHint } from "./onboarding-hint"
+import { CatalogPreparing, OnboardingHint } from "./onboarding-hint"
 import { Slot } from "../plugin/render"
 import { useTerminalDimensions } from "../util/terminal-dimensions"
 import { useTheme } from "../context/theme"
@@ -22,8 +22,16 @@ import { copy } from "../copy"
 import { createGriphubUsage, formatCredits, formatRequestCharge, formatRupiah, health, isBalanceStale, type Snapshot } from "../griphub-usage"
 import { stringWidth } from "../util/string-width"
 
+type Connection = "connected" | "disconnected" | "checking"
+
 const placeholder = {
   normal: copy.prompt.home,
+  shell: copy.prompt.shell,
+}
+
+// Without a GripHub connection there is nothing to send, so the prompt says what to do instead of inviting a task.
+const disconnectedPlaceholder = {
+  normal: ["Hubungkan GripHub untuk mulai"],
   shell: copy.prompt.shell,
 }
 
@@ -46,9 +54,20 @@ export function Home() {
   const currentLocation = () => route.location ?? data.location.default()
   const forms = createMemo(() => data.session.form.list("global", currentLocation()) ?? [])
   const models = createMemo(() => data.location.model.list(location.ref) ?? [])
-  const modelsLoaded = createMemo(() => models().length > 0)
-  const griphubConnected = createMemo(() => models().some((model) => model.providerID === "griphub"))
+  const integrations = createMemo(() => data.location.integration.list(location.ref))
   const selection = createMemo(() => local.model.selection())
+  // A snapshot is written by an authenticated GripHub poller, so its presence proves a connection even before the
+  // integration list arrives. Credentials, including an env key, are the connection itself; the model list is not.
+  const griphubConnected = createMemo(
+    () => (integrations()?.find((integration) => integration.id === "griphub")?.connections.length ?? 0) > 0,
+  )
+  const connection = createMemo<Connection>(() => {
+    if (usage() || griphubConnected()) return "connected"
+    if (integrations() === undefined) return "checking"
+    return "disconnected"
+  })
+  const catalogReady = createMemo(() => models().some((model) => model.providerID === "griphub"))
+  const placeholders = createMemo(() => (connection() === "disconnected" ? disconnectedPlaceholder : placeholder))
 
   let sent = false
 
@@ -115,13 +134,14 @@ export function Home() {
             </box>
             <text fg={theme.text.muted}>{copy.home.tagline}</text>
           </box>
-          <Show when={usage()} keyed>
-            {(snapshot) => (
-              <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
-                <GriphubStatus usage={snapshot} model={selection()?.modelID} effort={selection()?.variant} />
-              </box>
-            )}
-          </Show>
+          <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
+            <GriphubStatus
+              usage={usage()}
+              model={selection()?.modelID}
+              effort={selection()?.variant}
+              connection={connection()}
+            />
+          </box>
           <Show when={update.notification()}>
             <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
               <UpdateNotification width={Math.max(logoWidth(), 40)} />
@@ -135,15 +155,14 @@ export function Home() {
               flexShrink={0}
               position="relative"
             >
-              <Prompt ref={bind} placeholders={placeholder} disabled={forms().length > 0} />
+              <Prompt ref={bind} placeholders={placeholders()} disabled={forms().length > 0} />
             </box>
           </box>
-          <Show when={!griphubConnected() && modelsLoaded()}>
-            <OnboardingHint
-              connected={griphubConnected()}
-              loaded={modelsLoaded()}
-              compact={dimensions().height < 30}
-            />
+          <Show when={connection() === "disconnected"}>
+            <OnboardingHint compact={dimensions().height < 30} />
+          </Show>
+          <Show when={connection() === "connected" && !catalogReady()}>
+            <CatalogPreparing />
           </Show>
           <box width="100%" flexDirection="row" justifyContent="center" flexShrink={0}>
             <text fg={theme.text.muted}>{copy.empty.home}</text>
@@ -170,11 +189,16 @@ export function Home() {
   )
 }
 
-export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?: string }) {
+export function GriphubStatus(props: {
+  usage?: Snapshot
+  model?: string
+  effort?: string
+  connection?: Connection
+}) {
   const theme = useTheme()
   const dimensions = useTerminalDimensions()
   return (
-    <Show when={props.usage}>
+    <Show when={props.usage} fallback={<StatusPlaceholder connection={props.connection} />}>
       {(usage) => {
         const state = () => health(usage().models, props.model)
         const balance = () => usage().balance
@@ -235,6 +259,26 @@ export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?
         )
       }}
     </Show>
+  )
+}
+
+function StatusPlaceholder(props: { connection?: Connection }) {
+  const theme = useTheme()
+  return (
+    <>
+      <Show when={props.connection === "disconnected"}>
+        <text fg={theme.text.muted}>○ belum terhubung</text>
+      </Show>
+      <Show when={props.connection === "checking"}>
+        <text fg={theme.text.muted}>○ memeriksa GripHub…</text>
+      </Show>
+      <Show when={props.connection === "connected"}>
+        <text fg={theme.text.muted}>
+          <span style={{ fg: theme.text.feedback.success.base }}>● …</span>
+          {" · memuat saldo…"}
+        </text>
+      </Show>
+    </>
   )
 }
 
