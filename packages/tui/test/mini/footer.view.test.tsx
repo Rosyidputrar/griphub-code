@@ -2449,7 +2449,14 @@ test("direct model panel keeps native V2 light search and options readable on a 
   const background = RGBA.fromHex("#ffffff")
   const [providers] = createSignal<RunProvider[] | undefined>([
     provider(),
-    { id: "openai", name: "OpenAI", models: { "gpt-5": model({ id: "gpt-5", name: "GPT-5" }) } },
+    {
+      id: "openai",
+      name: "OpenAI",
+      models: {
+        "gpt-5": model({ id: "gpt-5", name: "GPT-5" }),
+        "free-mini": model({ id: "free-mini", name: "Free Mini", cost: 0 }),
+      },
+    },
   ])
   const [current] = createSignal<RunInput["model"]>({ providerID: "opencode", modelID: "gpt-5" })
 
@@ -2481,7 +2488,9 @@ test("direct model panel keeps native V2 light search and options readable on a 
     expect(frame).toContain("opencode")
     expect(frame).toContain("GPT-5")
     expect(frame).toContain("current")
-    expect(frame).toContain("GPT Free")
+    // OpenCode's free models belong to upstream, not GripHub, so the panel hides them.
+    expect(frame).not.toContain("GPT Free")
+    expect(frame).toContain("Free Mini")
     expect(frame).toContain("Free")
     expect(frame).not.toContain("┌")
     expect(frame).not.toContain("┃")
@@ -2493,7 +2502,8 @@ test("direct model panel keeps native V2 light search and options readable on a 
         .every((box) => box.backgroundColor.a === 0),
     ).toBe(true)
     expect(list.backgroundColor.a).toBe(0)
-    expect((list.getChildren()[2] as BoxRenderable).backgroundColor.toInts()).toEqual(
+    // The current row is the first item under the "opencode" group header.
+    expect((list.getChildren()[1] as BoxRenderable).backgroundColor.toInts()).toEqual(
       (theme.footer.actionFocusedBg as RGBA).toInts(),
     )
 
@@ -2519,6 +2529,47 @@ test("direct model panel keeps native V2 light search and options readable on a 
     app.renderer.destroy()
     theme.block.syntax?.destroy()
   }
+})
+
+test("direct model panel hides OpenCode's free models unless GRIPHUB_SHOW_FREE_MODELS opts them in", async () => {
+  const [providers] = createSignal<RunProvider[] | undefined>([provider()])
+  const [current] = createSignal<RunInput["model"]>({ providerID: "opencode", modelID: "gpt-5" })
+
+  const render = async (optIn: string | undefined) => {
+    const previous = process.env.GRIPHUB_SHOW_FREE_MODELS
+    if (optIn === undefined) delete process.env.GRIPHUB_SHOW_FREE_MODELS
+    else process.env.GRIPHUB_SHOW_FREE_MODELS = optIn
+    const app = await testRender(
+      () => (
+        <box width={100} height={RUN_COMMAND_PANEL_ROWS}>
+          <RunModelSelectBody
+            theme={() => RUN_THEME_FALLBACK.footer}
+            providers={providers}
+            current={current}
+            onClose={() => {}}
+            onSelect={() => {}}
+          />
+        </box>
+      ),
+      { width: 100, height: RUN_COMMAND_PANEL_ROWS + 1 },
+    )
+    try {
+      await app.renderOnce()
+      return app.captureCharFrame()
+    } finally {
+      app.renderer.destroy()
+      if (previous === undefined) delete process.env.GRIPHUB_SHOW_FREE_MODELS
+      else process.env.GRIPHUB_SHOW_FREE_MODELS = previous
+    }
+  }
+
+  const hidden = await render(undefined)
+  expect(hidden).toContain("GPT-5")
+  expect(hidden).not.toContain("GPT Free")
+
+  const shown = await render("1")
+  expect(shown).toContain("GPT Free")
+  expect(shown).toContain("Free")
 })
 
 test("direct permission buttons use secondary text over the native V2 light pane", async () => {

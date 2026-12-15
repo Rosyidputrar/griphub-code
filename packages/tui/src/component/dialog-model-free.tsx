@@ -7,6 +7,16 @@ import { modelPreferenceKey } from "../model-preference"
 import { DialogSelect } from "../ui/dialog-select"
 import { FavoriteMarker, ModelDetail, isFreeModel, prioritizeFavorites } from "./model-options"
 
+/**
+ * OpenCode's free models are not part of GripHub, so GripHub's pickers hide them. The `opencode` provider itself
+ * stays installed for compatibility; `GRIPHUB_SHOW_FREE_MODELS=1` opts the free models back into the pickers.
+ */
+export function isHiddenFreeOpenCodeModel(providerID: string, free: boolean) {
+  if (!free || providerID !== "opencode") return false
+  const optIn = (process.env.GRIPHUB_SHOW_FREE_MODELS ?? "").toLowerCase()
+  return optIn !== "1" && optIn !== "true"
+}
+
 /** Model picker for users without a connected provider, under the "new-designs" experiment. */
 export function DialogFreeModels(props: {
   onSelect: (providerID: string, modelID: string) => void
@@ -25,7 +35,10 @@ export function DialogFreeModels(props: {
 
   const options = createMemo(() => {
     const all = (data.location.model.list(location.ref) ?? [])
-      .filter((model) => model.status !== "deprecated" && isFreeModel(model))
+      .filter((model) => {
+        const free = isFreeModel(model)
+        return model.status !== "deprecated" && free && !isHiddenFreeOpenCodeModel(model.providerID, free)
+      })
       .map((model) => {
         const value = { providerID: model.providerID, modelID: model.id }
         return {

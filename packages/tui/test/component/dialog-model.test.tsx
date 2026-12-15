@@ -88,6 +88,63 @@ test("opens the free models list without a connection or a configured provider",
   expect(setup.captureCharFrame()).toContain("Model gratis")
 })
 
+test.each([
+  { newDesigns: true, connected: false },
+  { newDesigns: true, connected: true },
+  { newDesigns: false, connected: true },
+])(
+  "hides OpenCode's free models from the picker (new designs: $newDesigns, connected: $connected)",
+  async ({ newDesigns, connected }) => {
+    await withFreeModels(undefined, async () => {
+      await using setup = await renderLocal({
+        config: { experimental: { "new-designs": newDesigns } },
+        models: [
+          { ...model("free"), providerID: "opencode", name: "Free Model", cost: [freeCost] },
+          ...(connected ? [{ ...model("paid"), providerID: "deepseek", name: "Paid Model" }] : []),
+        ],
+        fetch: (url) => {
+          if (url.pathname !== "/api/provider") return
+          return json({
+            location: { directory },
+            data: [
+              { id: "opencode", name: "OpenCode", activation: "auto", package: "opencode" },
+              ...(connected
+                ? [{ id: "deepseek", name: "DeepSeek", activation: "enabled", package: "deepseek" }]
+                : []),
+            ],
+          })
+        },
+      })
+      setup.dialog.replace(() => <DialogModel />)
+      await setup.renderOnce()
+      const frame = setup.captureCharFrame()
+      expect(frame).not.toContain("Free Model")
+      if (connected) expect(frame).toContain("Paid Model")
+    })
+  },
+)
+
+test("shows OpenCode's free models when GRIPHUB_SHOW_FREE_MODELS opts them in", async () => {
+  await withFreeModels("1", async () => {
+    await using setup = await renderLocal({
+      config: { experimental: { "new-designs": true } },
+      models: [{ ...model("free"), providerID: "opencode", name: "Free Model", cost: [freeCost] }],
+      fetch: (url) => {
+        if (url.pathname !== "/api/provider") return
+        return json({
+          location: { directory },
+          data: [{ id: "opencode", name: "OpenCode", activation: "auto", package: "opencode" }],
+        })
+      },
+    })
+    setup.dialog.replace(() => <DialogModel />)
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    expect(frame).toContain("Model gratis")
+    expect(frame).toContain("Free Model")
+  })
+})
+
 test("checks the connection in the session location instead of the launch directory", async () => {
   const sessionDirectory = `${directory}/session`
   await using setup = await renderLocal({
@@ -267,6 +324,19 @@ const freeCost = {
   input: 0,
   output: 0,
   cache: { read: 0, write: 0 },
+}
+
+// The picker reads the opt-in at render time; restore the previous value even when a render throws.
+async function withFreeModels<T>(value: string | undefined, run: () => Promise<T>) {
+  const previous = process.env.GRIPHUB_SHOW_FREE_MODELS
+  if (value === undefined) delete process.env.GRIPHUB_SHOW_FREE_MODELS
+  else process.env.GRIPHUB_SHOW_FREE_MODELS = value
+  try {
+    return await run()
+  } finally {
+    if (previous === undefined) delete process.env.GRIPHUB_SHOW_FREE_MODELS
+    else process.env.GRIPHUB_SHOW_FREE_MODELS = previous
+  }
 }
 
 test("selects Gemini 4 Hydrogen at high right after a Google AI plan sign-in", async () => {

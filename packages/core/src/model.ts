@@ -375,10 +375,14 @@ const layer = Layer.effect(
           .limit(1)
           .get()
           .pipe(Effect.orDie)
-        return (
-          enabled(recent?.model ? { providerID: recent.model.providerID, modelID: recent.model.id } : undefined) ??
-          value.available.find(supportsText)
+        const previous = enabled(
+          recent?.model ? { providerID: recent.model.providerID, modelID: recent.model.id } : undefined,
         )
+        const griphub = value.available.find(griphubDefault)
+        // GripHub ships with its own router, so a fresh install must not default to OpenCode's free models. A recent
+        // paid model still wins; a free OpenCode model only stays the default when GripHub has no model to offer.
+        if (previous && !(griphub && isFreeOpenCodeModel(previous))) return previous
+        return griphub ?? value.available.find(supportsText)
       }),
       small: Effect.fn("Model.small")(function* (providerID) {
         const value = yield* read()
@@ -411,11 +415,19 @@ const PREFERRED_FREE = [
   "muse-spark-1.3-contributor-free",
 ]
 
+const GRIPHUB = Provider.ID.make("griphub")
+
+/** A GripHub model this build can offer by default: active and able to take text. */
+function griphubDefault(model: Info) {
+  return model.providerID === GRIPHUB && model.status === "active" && supportsText(model)
+}
+
+function isFreeOpenCodeModel(model: Info) {
+  return model.providerID === Provider.ID.opencode && !model.cost.some((cost) => cost.input > 0)
+}
+
 function preferFree(models: Info[]) {
-  const freeOnly = models.every(
-    (model) => model.providerID === Provider.ID.opencode && !model.cost.some((cost) => cost.input > 0),
-  )
-  if (!freeOnly) return models
+  if (!models.every(isFreeOpenCodeModel)) return models
   const picks = PREFERRED_FREE.flatMap((id) => models.find((model) => model.id === id) ?? [])
   return [...picks, ...models.filter((model) => !picks.includes(model))]
 }

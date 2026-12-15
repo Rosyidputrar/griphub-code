@@ -1,15 +1,18 @@
 import { RGBA, TextAttributes } from "@opentui/core"
-import { For } from "solid-js"
+import { createMemo, For } from "solid-js"
 import { useTerminalDimensions } from "../util/terminal-dimensions"
-import { useTheme } from "../context/theme"
-import { bannerSegments } from "../logo"
+import { useTheme, useThemes } from "../context/theme"
+import { bannerSegmentsFor } from "../logo"
 
 // The banner is 33 columns wide; below this terminal width it would clip, so fall back to text.
 const BANNER_MIN_WIDTH = 38
 
 export function Logo() {
   const theme = useTheme()
+  const themes = useThemes()
   const dimensions = useTerminalDimensions()
+  // Follow the active theme mode so a light theme gets the light palette without remounting the banner.
+  const segments = createMemo(() => bannerSegmentsFor(themes.mode()))
 
   if (dimensions().height < 12) return null
 
@@ -25,7 +28,7 @@ export function Logo() {
 
   return (
     <box>
-      <For each={bannerSegments}>
+      <For each={segments()}>
         {(row) => (
           <box flexDirection="row">
             <For each={row}>

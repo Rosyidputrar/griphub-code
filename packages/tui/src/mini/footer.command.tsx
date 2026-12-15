@@ -7,6 +7,7 @@ import { createEffect, createMemo, createSignal, type Accessor } from "solid-js"
 import { Keymap } from "../context/keymap"
 import { Config } from "../config"
 import { OneCellSpinner } from "../component/one-cell-spinner"
+import { isHiddenFreeOpenCodeModel } from "../component/dialog-model-free"
 import { SEED_MONO, WORK_SPINNERS } from "../ui/one-cell-motion"
 import {
   FOOTER_COMPACT_WIDTH,
@@ -1121,6 +1122,7 @@ export function RunModelSelectBody(props: {
       .flatMap((provider) =>
         Object.entries(provider.models)
           .filter(([, model]) => model.status !== "deprecated")
+          .filter(([, model]) => !isHiddenFreeOpenCodeModel(provider.id, model.cost?.input === 0))
           .map(([modelID, model]) => {
             const title = model.name ?? modelID
             const current = props.current()?.providerID === provider.id && props.current()?.modelID === modelID

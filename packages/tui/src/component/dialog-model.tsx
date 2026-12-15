@@ -13,7 +13,7 @@ import { modelPreferenceKey } from "../model-preference"
 import { useLocation } from "../context/location"
 import { useNewDesigns } from "../config"
 import { read, type Snapshot } from "../griphub-usage"
-import { DialogFreeModels } from "./dialog-model-free"
+import { DialogFreeModels, isHiddenFreeOpenCodeModel } from "./dialog-model-free"
 import { FavoriteMarker, ModelDetail, isFreeModel, prioritizeFavorites, sortModelOptions } from "./model-options"
 import { Spinner } from "./spinner"
 
@@ -121,7 +121,12 @@ function DialogConnectedModels(props: {
   const providers = createMemo(
     () => new Map((data.location.provider.list(location.ref) ?? []).map((item) => [item.id, item])),
   )
-  const models = createMemo(() => data.location.model.list(location.ref) ?? [])
+  const models = createMemo(
+    () =>
+      (data.location.model.list(location.ref) ?? []).filter(
+        (model) => !isHiddenFreeOpenCodeModel(model.providerID, isFreeModel(model)),
+      ),
+  )
 
   const showExtra = createMemo(() => connected() && !props.integrationID)
 

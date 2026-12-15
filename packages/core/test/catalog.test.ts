@@ -576,6 +576,80 @@ describe("Provider and Model", () => {
     }),
   )
 
+  it.effect("prefers an active GripHub model over newer free OpenCode models", () =>
+    Effect.gen(function* () {
+      const providers = yield* Provider.Service
+      const models = yield* Model.Service
+      const griphub = Provider.ID.make("griphub")
+      yield* providers.transform((editor) => {
+        editor.update(Provider.ID.opencode, () => {})
+        editor.models.update(Provider.ID.opencode, Model.ID.make("big-pickle"), (model) => {
+          model.time.released = 5000
+        })
+        editor.update(griphub, () => {})
+        editor.models.update(griphub, Model.ID.make("stale"), (model) => {
+          model.status = "deprecated"
+          model.time.released = 4000
+        })
+        editor.models.update(griphub, Model.ID.make("griphub-chat"), (model) => {
+          model.time.released = 1000
+        })
+      })
+
+      expect(yield* models.default()).toMatchObject({
+        providerID: griphub,
+        id: Model.ID.make("griphub-chat"),
+      })
+    }),
+  )
+
+  it.effect("ignores a recent free OpenCode model when a GripHub model is available", () =>
+    Effect.gen(function* () {
+      const providers = yield* Provider.Service
+      const models = yield* Model.Service
+      const db = (yield* Database.Service).db
+      const griphub = Provider.ID.make("griphub")
+      yield* providers.transform((editor) => {
+        editor.update(Provider.ID.opencode, () => {})
+        editor.models.update(Provider.ID.opencode, Model.ID.make("big-pickle"), () => {})
+        editor.update(griphub, () => {})
+        editor.models.update(griphub, Model.ID.make("griphub-chat"), () => {})
+      })
+      const projectID = Project.ID.make("free-default-project")
+      yield* db
+        .insert(ProjectTable)
+        .values({ id: projectID, worktree: AbsolutePath.make("/free-default"), name: "free-default", sandboxes: [] })
+        .run()
+        .pipe(Effect.orDie)
+      yield* db
+        .insert(SessionTable)
+        .values({
+          id: Session.ID.make("ses_free_default"),
+          project_id: projectID,
+          slug: "ses_free_default",
+          directory: "/free-default",
+          version: "test",
+          model: { providerID: "opencode", id: "big-pickle" },
+          time_created: 10,
+          time_updated: 10,
+        })
+        .run()
+        .pipe(Effect.orDie)
+
+      expect(yield* models.default()).toMatchObject({
+        providerID: griphub,
+        id: Model.ID.make("griphub-chat"),
+      })
+    }),
+  )
+
+  it.effect("returns no default when the catalog is empty", () =>
+    Effect.gen(function* () {
+      const models = yield* Model.Service
+      expect(yield* models.default()).toBeUndefined()
+    }),
+  )
+
   it.effect("keeps the newest default when a paid model is available", () =>
     Effect.gen(function* () {
       const providers = yield* Provider.Service
