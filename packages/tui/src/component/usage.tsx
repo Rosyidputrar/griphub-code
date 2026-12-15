@@ -6,10 +6,22 @@ import { useData } from "../context/data"
 import { Keymap } from "../context/keymap"
 import { useLocal } from "../context/local"
 import { useLocation } from "../context/location"
+import { useRoute } from "../context/route"
 import { useTheme } from "../context/theme"
+import { useTerminalDimensions } from "../util/terminal-dimensions"
+import { truncateWidth } from "../util/locale"
+import { stringWidth } from "../util/string-width"
+import {
+  createGriphubUsage,
+  formatCredits,
+  formatRupiah,
+  isBalanceStale,
+  type BillingRequest,
+  type Snapshot,
+} from "../griphub-usage"
 import { SplitBorder } from "../ui/border"
 import { Link } from "../ui/link"
-import { DIALOG_LIST_INSET, DialogHeader, DialogLayout, useDialog } from "../ui/dialog"
+import { DIALOG_INSET, DIALOG_LIST_INSET, DialogHeader, DialogLayout, dialogWidthFor, useDialog } from "../ui/dialog"
 import { DialogSelect } from "../ui/dialog-select"
 import { useToast } from "../ui/toast"
 import {
@@ -75,12 +87,18 @@ export function limitLabel(usage: ModelUsage | undefined, model: ModelInfo) {
   return { text: `${formatDollars(usage.left)} tersisa`, danger: level === "out" }
 }
 
-/** `/usage`: the models the workspace limits, with what each has left. */
-export function DialogUsage() {
+/**
+ * `/usage`: GripHub's own balance and billing when its provider is connected, otherwise the models the OpenCode
+ * Console workspace limits. The two products are unrelated, so a GripHub user is never sent to Console.
+ */
+export function DialogUsage(props: { snapshot?: Snapshot | null } = {}) {
   const limits = useUsageLimits()
+  const route = useRoute()
   const dialog = useDialog()
   const theme = useTheme().surface("dialog")
   onMount(() => limits.load(true))
+  const griphub = createMemo(() => limits.models().some((model) => model.providerID === "griphub"))
+  const sessionID = () => (route.data.type === "session" ? route.data.sessionID : undefined)
   const key = (model: ModelInfo) => `${model.providerID}/${model.id}`
   const rows = createMemo(() =>
     limits
@@ -104,6 +122,10 @@ export function DialogUsage() {
 
   return (
     <Switch>
+      {/* GripHub bills its own account, so its section replaces the Console list instead of adding a login hint. */}
+      <Match when={griphub()}>
+        <DialogGriphubUsage snapshot={props.snapshot} sessionID={sessionID()} />
+      </Match>
       <Match when={limits.info()}>
         {(info) => (
           <DialogSelect
@@ -161,6 +183,167 @@ export function DialogUsage() {
       </Match>
     </Switch>
   )
+}
+
+/** The GripHub dashboard, where the balance, key and invoices are managed. */
+const GRIPHUB_PORTAL = "https://griphubrouter.web.id/portal"
+
+const expiryFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric" })
+
+/** GripHub's own balance, expiry, discount and recent requests, one line each so a short terminal still fits. */
+function DialogGriphubUsage(props: { snapshot?: Snapshot | null; sessionID?: string }) {
+  // Only mounts while GripHub is connected, so the shared file is not polled for Console-only workspaces.
+  const polled = createGriphubUsage()
+  const theme = useTheme().surface("dialog")
+  const dimensions = useTerminalDimensions()
+  const usage = () => (props.snapshot === undefined ? polled() : (props.snapshot ?? undefined))
+  // The dialog insets are not part of the scroll row, so the request lines get what is left of its width.
+  const width = () => Math.max(16, dialogWidthFor("medium", dimensions().width) - DIALOG_INSET * 2)
+  // The request list scrolls rather than growing the dialog past a short terminal.
+  const listHeight = () => Math.max(3, Math.min(12, Math.floor(dimensions().height / 2) - 8))
+  const requests = () => usage()?.billing?.requests ?? []
+  const stale = () => {
+    const value = usage()
+    return value !== undefined && isBalanceStale(value, Date.now())
+  }
+  const balance = () => {
+    const value = usage()
+    if (!value) return "memuat saldo…"
+    if (value.balance === null) return value.balanceAt ? "saldo tidak diketahui" : "memuat saldo…"
+    return `${stale() ? "saldo terakhir" : "saldo"} ${formatCredits(value.balance)} · ${formatRupiah(value.balance)}`
+  }
+  const meta = () => {
+    const value = usage()
+    if (!value) return undefined
+    const expiry = value.creditExpiresAt
+    const at = expiry ? Date.parse(expiry) : Number.NaN
+    const discount = value.discountRate
+    return [
+      Number.isFinite(at) ? `hangus ${expiryFormat.format(at)}` : undefined,
+      discount !== null && discount > 0 ? `diskon ${Math.round(discount * 100)}%` : undefined,
+    ]
+      .filter(Boolean)
+      .join(" · ")
+  }
+  const session = () => {
+    const id = props.sessionID
+    const billing = id ? usage()?.billing?.sessions[id] : undefined
+    return billing ? `sesi ini ${billing.exact ? "" : "≈"}${formatCredits(billing.credits)}` : undefined
+  }
+
+  return (
+    <DialogLayout header={<DialogHeader title="Pemakaian GripHub" />}>
+      <box gap={1}>
+        <box flexShrink={0}>
+          <text fg={theme.text.base} attributes={TextAttributes.BOLD} wrapMode="word">
+            {balance()}
+          </text>
+          <Show when={meta()}>
+            {(line) => (
+              <text fg={theme.text.muted} wrapMode="word">
+                {line()}
+              </text>
+            )}
+          </Show>
+          <Show when={session()}>
+            {(line) => (
+              <text fg={theme.text.muted} wrapMode="word">
+                {line()}
+              </text>
+            )}
+          </Show>
+        </box>
+        <Show
+          when={requests().length > 0}
+          fallback={
+            <text fg={theme.text.muted} wrapMode="word">
+              Belum ada request terbaru.
+            </text>
+          }
+        >
+          <box flexShrink={0}>
+            <text fg={theme.text.muted}>20 terakhir</text>
+            <scrollbox maxHeight={listHeight()} scrollbarOptions={{ visible: false }}>
+              <For each={requests()}>
+                {(request) => {
+                  const row = () => requestRow(request, width())
+                  return (
+                    <text wrapMode="none">
+                      <span style={{ fg: theme.text.muted }}>{row().time} </span>
+                      <span style={{ fg: theme.text.base }}>{row().model}</span>
+                      <span style={{ fg: theme.text.base }}> {row().charge}</span>
+                      <Show when={row().floor}>
+                        <span style={{ fg: theme.text.feedback.warning.base }}> {row().floor}</span>
+                      </Show>
+                      <Show when={row().status}>
+                        <span
+                          style={{ fg: row().failed ? theme.text.feedback.error.base : theme.text.muted }}
+                        >
+                          {" "}
+                          {row().status}
+                        </span>
+                      </Show>
+                    </text>
+                  )
+                }}
+              </For>
+            </scrollbox>
+          </box>
+        </Show>
+      </box>
+      <box paddingTop={1} flexShrink={0}>
+        <text fg={theme.text.muted}>Dashboard GripHub</text>
+        <Link href={GRIPHUB_PORTAL} fg={theme.text.base} wrapMode="word" />
+      </box>
+    </DialogLayout>
+  )
+}
+
+/** One request as a single width-bounded line; the model is what shortens when space runs out. */
+export function requestRow(request: BillingRequest, width: number) {
+  const time = requestTime(request.timestamp)
+  const charge = formatCredits(request.creditsCharged)
+  const floor = request.atFloor ? "floor" : undefined
+  const build = (badge: string | undefined, status: ReturnType<typeof requestStatus>) => {
+    const fixed = [time, charge, ...(badge ? [badge] : []), ...(status ? [status.label] : [])]
+    const room = width - fixed.reduce((sum, token) => sum + stringWidth(token), 0) - fixed.length
+    const model = truncateWidth(request.model, Math.max(1, room))
+    return {
+      time,
+      model,
+      charge,
+      floor: badge,
+      status: status?.label,
+      failed: status?.failed ?? false,
+      text: [time, model, ...fixed.slice(1)].join(" "),
+    }
+  }
+  // Keep the status and then the floor badge while the line fits; the time, model and charge never give way.
+  const status = requestStatus(request.status)
+  return (
+    [build(floor, status), build(floor, undefined), build(undefined, undefined)].find(
+      (row) => stringWidth(row.text) <= width,
+    ) ?? build(undefined, undefined)
+  )
+}
+
+function requestTime(timestamp: string) {
+  const date = new Date(timestamp)
+  if (!Number.isFinite(date.getTime())) return "--:--"
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+}
+
+/** The portal's status in a few cells, with whether it is an outcome worth flagging in the row's color. */
+function requestStatus(status: string) {
+  const value = status.trim().toLowerCase()
+  if (!value) return undefined
+  if (value === "success" || value === "completed") return { label: "ok", failed: false }
+  if (value === "error" || value === "failed" || value === "failure") return { label: "gagal", failed: true }
+  if (value === "cancelled" || value === "canceled") return { label: "batal", failed: true }
+  if (value === "timeout") return { label: "timeout", failed: true }
+  if (value === "queued" || value === "pending") return { label: "antre", failed: false }
+  if (value === "running" || value === "processing") return { label: "jalan", failed: false }
+  return { label: truncateWidth(status.trim(), 7), failed: false }
 }
 
 /** Every limit on one model, the one setting what's left marked. */
