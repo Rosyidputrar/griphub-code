@@ -179,7 +179,8 @@ export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?
         const stale = () => isBalanceStale(usage(), Date.now())
         const label = () => {
           const value = balance()
-          if (value === null) return "saldo tidak diketahui"
+          // No live reading yet: say we are waiting instead of presenting an unknown balance as final.
+          if (value === null) return usage().balanceAt ? "saldo tidak diketahui" : "memuat saldo…"
           // The portal's credits lead; rupiah stays as the familiar conversion of the same balance.
           return stale()
             ? `saldo terakhir ${formatCredits(value)} / ${formatRupiah(value)}`

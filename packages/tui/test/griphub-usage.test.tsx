@@ -181,10 +181,10 @@ test("an old balance reads as a last-known value, and the selected model sets he
   )
 })
 
-test("an unknown balance time is stale and a missing balance has no amount", async () => {
+test("an unknown balance time is stale and a pending balance says it is loading", async () => {
   const unknown: Snapshot = { ...snapshot, balanceAt: null, balance: 41 }
   expect((await frame(unknown)).trim()).toBe("● up · saldo terakhir 41 kr / Rp12.300")
 
   const missing: Snapshot = { ...snapshot, balanceAt: null, balance: null }
-  expect((await frame(missing)).trim()).toBe("● up · saldo tidak diketahui")
+  expect((await frame(missing)).trim()).toBe("● up · memuat saldo…")
 })
