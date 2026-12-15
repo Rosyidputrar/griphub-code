@@ -56,10 +56,11 @@ import { RejectField } from "../../src/mini/footer.permission"
 import { createTuiResolvedConfig } from "../fixture/tui-runtime"
 import { tmpdir } from "../fixture/fixture"
 import { diffImageFixture } from "../fixture/diff-image"
+import { usdIDR } from "../../src/util/griphub-rate"
 
 const tuiConfig = createTuiResolvedConfig()
 const themeRenderer = await createTestRenderer({})
-const GRIPHUB_USD_IDR = Number(process.env.GRIPHUB_USD_IDR) || 16_500
+const GRIPHUB_USD_IDR = usdIDR()
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
 const money = (usd: number, mono = false) =>
   `${mono ? "~Rp" : "≈Rp"}${rupiah.format(usd * GRIPHUB_USD_IDR)}`

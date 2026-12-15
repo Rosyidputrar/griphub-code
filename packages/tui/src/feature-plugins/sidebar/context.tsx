@@ -1,8 +1,9 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { createMemo, Show } from "solid-js"
 import { contextUsage } from "../../util/session"
+import { usdIDR } from "../../util/griphub-rate"
 
-const GRIPHUB_USD_IDR = Number(process.env.GRIPHUB_USD_IDR) || 16_500
+const GRIPHUB_USD_IDR = usdIDR()
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
 
 export function SidebarContext(props: { context: Plugin.Context; sessionID: string }) {

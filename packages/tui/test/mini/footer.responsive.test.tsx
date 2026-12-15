@@ -5,9 +5,10 @@ import { RunFooter } from "../../src/mini/footer"
 import { resolveMiniSettings } from "../../src/mini/runtime.boot"
 import { RUN_THEME_FALLBACK, RUN_THEME_MONO } from "../../src/mini/theme"
 import type { RunPrompt } from "../../src/mini/types"
+import { usdIDR } from "../../src/util/griphub-rate"
 import { createTuiResolvedConfig } from "../fixture/tui-runtime"
 
-const GRIPHUB_USD_IDR = Number(process.env.GRIPHUB_USD_IDR) || 16_500
+const GRIPHUB_USD_IDR = usdIDR()
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
 const money = (usd: number, mono = false) => `${mono ? "~Rp" : "≈Rp"}${rupiah.format(usd * GRIPHUB_USD_IDR)}`
 

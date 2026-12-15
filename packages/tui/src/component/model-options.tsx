@@ -2,6 +2,7 @@ import type { ModelInfo } from "@opencode/client"
 import { For, Show } from "solid-js"
 import { useTheme } from "../context/theme"
 import { modelPreferenceKey } from "../model-preference"
+import { usdIDR } from "../util/griphub-rate"
 
 export function prioritizeFavorites<T extends { value: { providerID: string; modelID: string } }>(
   options: T[],
@@ -40,19 +41,12 @@ export function isFreeModel(model: { cost: ReadonlyArray<{ input: number }> }) {
 }
 
 const CREDIT_RUPIAH = 300
-const DEFAULT_USD_IDR = 16_500
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
 
 /** A griphub model's credits per million tokens, with the per-request floor when the portal reports one. */
 export type ModelPrice = {
   readonly creditsPerMillion: number | null
   readonly floorCredits: number | null
-}
-
-/** The exchange rate the provider plugin used to turn credits into USD: `GRIPHUB_USD_IDR`, or Rp16.500 per USD. */
-function usdIDR() {
-  const value = Number(process.env.GRIPHUB_USD_IDR)
-  return Number.isFinite(value) && value > 0 ? value : DEFAULT_USD_IDR
 }
 
 /** A rupiah amount per million tokens, such as `Rp1.200/M`. */

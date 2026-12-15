@@ -41,6 +41,7 @@ import { stringWidth } from "../util/string-width"
 import { formatContextUsage } from "../util/session"
 import { errorMessage } from "../util/error"
 import { createSingleFlight } from "../util/single-flight"
+import { usdIDR } from "../util/griphub-rate"
 
 import type {
   FooterPromptRoute,
@@ -64,7 +65,7 @@ import type {
 } from "./types"
 import type { RunTheme } from "./theme"
 
-const GRIPHUB_USD_IDR = Number(process.env.GRIPHUB_USD_IDR) || 16_500
+const GRIPHUB_USD_IDR = usdIDR()
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
 
 const EMPTY_BORDER = {

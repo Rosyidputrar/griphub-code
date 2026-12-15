@@ -44,6 +44,13 @@ test("the snapshot credit rate wins over the rounded USD fallback", () => {
   expect(formatModelPrice(model(0.1), { creditsPerMillion: 4, floorCredits: null })).toBe("Rp1.200/M")
 })
 
+test("a negative or zero rate does not make prices negative", () => {
+  process.env.GRIPHUB_USD_IDR = "-5"
+  expect(formatModelPrice(model(0.06))).toBe("Rp990/M")
+  process.env.GRIPHUB_USD_IDR = "0"
+  expect(formatModelPrice(model(0.06))).toBe("Rp990/M")
+})
+
 test("a model without a cost or a quote shows no price", () => {
   expect(formatModelPrice({ cost: [] })).toBe("")
 })

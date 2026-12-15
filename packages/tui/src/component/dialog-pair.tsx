@@ -68,7 +68,8 @@ export function DialogPair() {
           </box>
           <Show when={value.loopback}>
             <text fg={theme.text.muted} wrapMode="word">
-              Run `griphub service set hostname 0.0.0.0` to access the service remotely.
+              Run `griphub service set hostname 0.0.0.0` to access the service remotely, after setting
+              `OPENCODE_SERVER_PASSWORD`: the server will then be reachable from the network.
             </text>
           </Show>
         </box>
