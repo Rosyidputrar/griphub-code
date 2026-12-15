@@ -11,10 +11,13 @@ export default Runtime.handler(
   Commands.commands.upgrade,
   Effect.fn("cli.upgrade")(
     function* (input) {
-      // There is no Griphub release feed yet, and the upstream OpenCode feed would overwrite this build.
-      if (!process.env.GRIPHUB_UPDATE_FEED?.trim())
+      // There is no Griphub release feed yet, and the upstream OpenCode feed would overwrite this build. Validate the
+      // opt-in value before intro or any service call, so an http/non-URL feed cannot even trigger method detection.
+      if (!Updater.configuredFeed())
         return yield* Effect.fail(
-          new Error("Pembaruan otomatis belum tersedia untuk griphub code. Instal ulang dari sumber resmi."),
+          new Error(
+            "Pembaruan otomatis belum tersedia untuk griphub code. GRIPHUB_UPDATE_FEED harus berupa URL https yang valid; instal ulang dari sumber resmi.",
+          ),
         )
       intro("Upgrade")
       const updater = yield* Updater.Service

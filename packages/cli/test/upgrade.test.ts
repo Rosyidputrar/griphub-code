@@ -97,6 +97,37 @@ describe.concurrent("upgrade command", () => {
     expect(result.events).toEqual([["fetch", []]])
     expect(result.stdout).toContain("Pembaruan otomatis belum tersedia untuk griphub code")
   }, 30_000)
+
+  ;["http://feed.example/update", "feed.example/update", "ftp://feed.example/update"].forEach((feed) => {
+    test(`rejects the non-https feed "${feed}" before detecting an installation method`, async () => {
+      const result = await cli([], { GRIPHUB_UPDATE_FEED: feed, UPGRADE_TEST_REPORT_FETCH: "1" })
+      expect(result.exitCode).toBe(1)
+      // No "method" event: the handler fails before resolving Updater.Service or detecting anything.
+      expect(result.events).toEqual([["fetch", []]])
+      expect(result.stdout).toContain("Pembaruan otomatis belum tersedia untuk griphub code")
+      expect(result.stdout).toContain("https")
+    }, 30_000)
+  })
+
+  test("accepts an https feed and detects the installation method", async () => {
+    const result = await cli([], { GRIPHUB_UPDATE_FEED: "https://feed.example/update" })
+    expect(result.exitCode).toBe(0)
+    expect(result.events).toEqual(["method", { latest: "npm" }, { method: "npm", version: "0.0.0-beta-new" }])
+  }, 30_000)
+})
+
+describe("configuredFeed", () => {
+  test("returns only an absolute https feed without a trailing slash", () => {
+    expect(Updater.configuredFeed("")).toBeUndefined()
+    expect(Updater.configuredFeed("   ")).toBeUndefined()
+    expect(Updater.configuredFeed("http://feed.example/update")).toBeUndefined()
+    expect(Updater.configuredFeed("ftp://feed.example/update")).toBeUndefined()
+    expect(Updater.configuredFeed("feed.example/update")).toBeUndefined()
+    expect(Updater.configuredFeed(" https://feed.example/update/ ")).toBe("https://feed.example/update")
+    expect(Updater.configuredFeed("https://feed.example/update/path?x=1")).toBe(
+      "https://feed.example/update/path?x=1",
+    )
+  })
 })
 
 describe.concurrent("automatic update checks", () => {

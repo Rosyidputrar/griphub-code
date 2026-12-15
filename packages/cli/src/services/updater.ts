@@ -85,6 +85,14 @@ function updatesUnavailable() {
   })
 }
 
+// The opt-in feed must be an absolute https URL; the service and the upgrade handler share this check so neither
+// contacts anything when the value is missing or invalid.
+export function configuredFeed(value = process.env.GRIPHUB_UPDATE_FEED) {
+  const feed = value?.trim().replace(/\/+$/, "")
+  if (!feed) return
+  return URL.parse(feed)?.protocol === "https:" ? feed : undefined
+}
+
 // A GRIPHUB_UPDATE_FEED value that is not an https URL is ignored. Say so plainly instead of silently acting as if
 // no feed had been requested; the updater still fails closed without any network request or install.
 function feedUnavailable() {
@@ -197,10 +205,10 @@ const make = Effect.gen(function* () {
   // GRIPHUB_UPDATE_FEED to an https update API base URL opts in; otherwise no request leaves the process.
   // An empty, whitespace-only, non-URL, or plain-http value is unconfigured, so a misconfigured or downgraded
   // feed cannot make the updater contact a plaintext endpoint.
-  const requestedFeed = process.env.GRIPHUB_UPDATE_FEED?.trim().replace(/\/+$/, "") || undefined
-  const updateFeed = requestedFeed && URL.parse(requestedFeed)?.protocol === "https:" ? requestedFeed : undefined
+  const updateFeed = configuredFeed()
   // A rejected value stays unconfigured; explain it rather than pretending no feed was requested.
-  const unavailable = () => (requestedFeed && !updateFeed ? feedUnavailable() : updatesUnavailable())
+  const unavailable = () =>
+    process.env.GRIPHUB_UPDATE_FEED?.trim() && !updateFeed ? feedUnavailable() : updatesUnavailable()
   const channel = OPENCODE_CHANNEL.replace(/[^a-zA-Z0-9._-]/g, "-")
   const executable = yield* fs.realPath(process.execPath).pipe(Effect.orElseSucceed(() => process.execPath))
   const installedPackage = yield* Effect.gen(function* () {
