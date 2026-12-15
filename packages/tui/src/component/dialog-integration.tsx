@@ -76,6 +76,8 @@ const OPEN = Symbol("open")
 const SUBMIT = Symbol("submit")
 // Device-flow codes such as "R283-GOUEO"; when present they are copied instead of the URL.
 const OAUTH_CODE = /[A-Z0-9]{4}-[A-Z0-9]{4,5}/
+// Where a GripHub key is issued; the prompt says so instead of leaving people to guess.
+const GRIPHUB_PORTAL = "https://griphubrouter.web.id/portal"
 
 // OpenCode Go connects through OpenCode, so it's only listed for people who already saved a Go key.
 export function integrationOptions(list: IntegrationInfo[]) {
@@ -334,10 +336,18 @@ function manageConnections(
                 .remove({ credentialID: option.value })
                 .then(() => {
                   setDeleting(undefined)
+                  // Same refresh as a successful connect: the removed account's models and balance must not linger
+                  // in the picker or on home until the next provider event.
+                  void refreshConnection(data, location).catch(() => {})
                   if (!final) return
                   toast.show({
                     variant: "success",
-                    message: signedOut ? `Signed out of ${signedOut} everywhere` : `Disconnected ${integration.name}`,
+                    message:
+                      integration.id === "griphub"
+                        ? "GripHub diputuskan"
+                        : signedOut
+                          ? `Signed out of ${signedOut} everywhere`
+                          : `Disconnected ${integration.name}`,
                   })
                   dialog.clear()
                 })
@@ -623,25 +633,54 @@ function KeyMethod(props: {
   const toast = useToast()
   const theme = useTheme().surface("dialog")
   const [error, setError] = createSignal<string>()
+  const [busy, setBusy] = createSignal(false)
+  const griphub = () => props.integration.id === "griphub"
+
+  const submit = (input: string) => {
+    // A pasted key often carries a trailing newline or spaces; save the key itself, not the paste.
+    const key = input.trim()
+    if (!key) {
+      setError("API key tidak boleh kosong.")
+      return
+    }
+    if (busy()) return
+    setError(undefined)
+    setBusy(true)
+    void client.api.integration.connect
+      .key({
+        integrationID: props.integration.id,
+        location: locationQuery(props.location),
+        key,
+        ...(props.answer ? { answer: props.answer } : {}),
+      })
+      // The dialog stays busy until the connection has synced, so a double Enter cannot save the key twice.
+      .then(() => connected(props.integration, props.location, data, dialog, toast, props.onConnected))
+      .catch((cause) => {
+        setBusy(false)
+        setError(errorMessage(cause))
+      })
+  }
 
   return (
     <DialogPrompt
       title={props.method.label ?? `Connect ${props.integration.name}`}
       placeholder="API key"
-      onConfirm={(key) => {
-        if (!key) return
-        void client.api.integration.connect
-          .key({
-            integrationID: props.integration.id,
-            location: locationQuery(props.location),
-            key,
-            ...(props.answer ? { answer: props.answer } : {}),
-          })
-          .then(() => connected(props.integration, props.location, data, dialog, toast, props.onConnected))
-          .catch((cause) => setError(errorMessage(cause)))
-      }}
+      busy={busy()}
+      busyText={griphub() ? "Menyimpan key, menunggu katalog GripHub…" : "Menyimpan key…"}
+      onConfirm={submit}
       description={() => (
-        <Show when={error()}>{(value) => <text fg={theme.text.feedback.error.base}>{value()}</text>}</Show>
+        <Show when={griphub() || error()}>
+          <box gap={1}>
+            <Show when={griphub()}>
+              <text fg={theme.text.muted}>Buat atau salin API key di dashboard GripHub:</text>
+              <text fg={theme.text.muted}>Dashboard → API Keys</text>
+              <Link href={GRIPHUB_PORTAL} fg={theme.markdown.link} wrapMode="word">
+                {GRIPHUB_PORTAL}
+              </Link>
+            </Show>
+            <Show when={error()}>{(value) => <text fg={theme.text.feedback.error.base}>{value()}</text>}</Show>
+          </box>
+        </Show>
       )}
     />
   )
@@ -874,9 +913,7 @@ function OAuthAuto(props: {
         description={() => (
           <box gap={1}>
             <text fg={theme.text.muted}>{props.attempt.instructions}</text>
-            <Show when={props.attempt.notice}>
-              {(notice) => <text fg={theme.text.muted}>{notice()}</text>}
-            </Show>
+            <Show when={props.attempt.notice}>{(notice) => <text fg={theme.text.muted}>{notice()}</text>}</Show>
             <LinkRows url={props.attempt.url} />
             <text fg={theme.text.muted}>
               Waiting for authorization… Press enter to open the link. If the browser can't reach this machine, paste
@@ -938,9 +975,7 @@ function OAuthCode(props: {
       description={() => (
         <box gap={1}>
           <text fg={theme.text.muted}>{props.attempt.instructions}</text>
-          <Show when={props.attempt.notice}>
-            {(notice) => <text fg={theme.text.muted}>{notice()}</text>}
-          </Show>
+          <Show when={props.attempt.notice}>{(notice) => <text fg={theme.text.muted}>{notice()}</text>}</Show>
           <LinkRows url={props.attempt.url} />
           <Show when={error()}>{(value) => <text fg={theme.text.feedback.error.base}>{value()}</text>}</Show>
         </box>
@@ -997,9 +1032,7 @@ function OAuthView(props: {
               <Show when={props.instructions}>
                 {(instructions) => <text fg={theme.text.muted}>{instructions()}</text>}
               </Show>
-              <Show when={props.notice}>
-                {(notice) => <text fg={theme.text.muted}>{notice()}</text>}
-              </Show>
+              <Show when={props.notice}>{(notice) => <text fg={theme.text.muted}>{notice()}</text>}</Show>
             </box>
           )}
         </Show>
@@ -1407,33 +1440,44 @@ async function connected(
   toast: ReturnType<typeof useToast>,
   onConnected?: OnIntegrationConnected,
 ) {
-  data.location.integration.invalidate(location)
-  data.location.model.invalidate(location)
-  data.location.provider.invalidate(location)
-  await Promise.all([
-    data.location.integration.sync(location),
-    data.location.model.sync(location),
-    data.location.provider.sync(location),
-  ])
+  await refreshConnection(data, location)
   // Says who signed in. A connection nothing named is labeled after the integration, which the message already says.
   const before = new Set(credentialConnections(integration).map((connection) => connection.id))
   const updated = data.location.integration.list(location)?.find((item) => item.id === integration.id)
   const added = updated && credentialConnections(updated).find((connection) => !before.has(connection.id))
   const who = added && !added.label.startsWith(integration.name) ? ` as ${added.label}` : ""
-  toast.show({ variant: "success", message: `Connected ${integration.name}${who}` })
+  toast.show({
+    variant: "success",
+    message:
+      integration.id === "griphub" ? "Key disimpan. Menunggu katalog GripHub…" : `Connected ${integration.name}${who}`,
+  })
   if (onConnected) {
     // One integration can serve several providers, such as OpenCode's workspace models and OpenCode Go, so the
-    // model picker that follows lists all of them rather than the first.
+    // model picker that follows lists all of them rather than the first. GripHub's provider is the integration, and
+    // its catalog can arrive after the key, so filter the picker to it instead of falling back to the global list.
     onConnected(
-      (data.location.provider.list(location) ?? []).some(
-        (provider) => provider.integrationID === integration.id || provider.id === integration.id,
-      )
+      integration.id === "griphub" ||
+        (data.location.provider.list(location) ?? []).some(
+          (provider) => provider.integrationID === integration.id || provider.id === integration.id,
+        )
         ? integration.id
         : undefined,
     )
     return
   }
   dialog.clear()
+}
+
+/** Invalidates and re-reads what a credential change affects, so no removed account's models or balance linger. */
+function refreshConnection(data: ReturnType<typeof useData>, location: LocationRef) {
+  data.location.integration.invalidate(location)
+  data.location.model.invalidate(location)
+  data.location.provider.invalidate(location)
+  return Promise.all([
+    data.location.integration.sync(location),
+    data.location.model.sync(location),
+    data.location.provider.sync(location),
+  ])
 }
 
 function locationQuery(location: LocationRef) {

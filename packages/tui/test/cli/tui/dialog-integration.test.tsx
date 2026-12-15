@@ -74,6 +74,121 @@ test("skips hidden authentication fields and sends their defaults", async () => 
   }
 })
 
+test("trims spaces and a pasted newline from the key before saving it", async () => {
+  const fixture = await renderIntegration()
+
+  try {
+    fixture.app.mockInput.pressEnter()
+    await fixture.app.waitFor(() => fixture.app.renderer.currentFocusedEditor instanceof TextareaRenderable)
+    await fixture.app.mockInput.pasteBracketedText("  test-key\n")
+    const textarea = fixture.app.renderer.currentFocusedEditor
+    if (!(textarea instanceof TextareaRenderable)) throw new Error("expected focused key prompt")
+    // The paste keeps its padding and line break, so trimming is what saves the bare key.
+    expect(textarea.plainText).toBe("  test-key\n")
+
+    fixture.app.mockInput.pressEnter()
+    await fixture.app.waitFor(() => fixture.requests.length === 1)
+
+    expect(fixture.requests).toEqual([
+      {
+        method: "POST",
+        path: "/api/integration/openai/connect/key",
+        body: { key: "test-key" },
+      },
+    ])
+  } finally {
+    fixture.app.renderer.destroy()
+  }
+})
+
+test("rejects an empty key with a message instead of saving it", async () => {
+  const fixture = await renderIntegration()
+
+  try {
+    fixture.app.mockInput.pressEnter()
+    await fixture.app.waitFor(() => fixture.app.renderer.currentFocusedEditor instanceof TextareaRenderable)
+    fixture.app.mockInput.pressEnter()
+
+    const frame = await fixture.app.waitForFrame((frame) => frame.includes("API key tidak boleh kosong."))
+    expect(fixture.requests).toEqual([])
+    expect(frame).toContain("API key")
+  } finally {
+    fixture.app.renderer.destroy()
+  }
+})
+
+test("keeps the key prompt busy while saving so a second Enter cannot submit twice", async () => {
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => (release = resolve))
+  const fixture = await renderIntegration(undefined, undefined, undefined, { hold })
+
+  try {
+    fixture.app.mockInput.pressEnter()
+    await fixture.app.waitFor(() => fixture.app.renderer.currentFocusedEditor instanceof TextareaRenderable)
+    await fixture.app.mockInput.typeText("test-key")
+    fixture.app.mockInput.pressEnter()
+    await fixture.app.waitFor(() => fixture.requests.length === 1)
+    await fixture.app.waitForFrame((frame) => frame.includes("Menyimpan key…"))
+
+    fixture.app.mockInput.pressEnter()
+    await fixture.app.renderOnce()
+    expect(fixture.requests).toHaveLength(1)
+
+    release()
+    await fixture.app.waitFor(() => fixture.reads.model > 0)
+  } finally {
+    release()
+    fixture.app.renderer.destroy()
+  }
+})
+
+test("points a GripHub key prompt at the dashboard's API keys page", async () => {
+  const fixture = await renderIntegration(undefined, undefined, undefined, {
+    integrationID: "griphub",
+    name: "GripHub Router",
+    methodLabel: "GripHub API key",
+  })
+
+  try {
+    fixture.app.mockInput.pressEnter()
+    const frame = await fixture.app.waitForFrame(
+      (frame) => frame.includes("Dashboard → API Keys") && frame.includes("https://griphubrouter.web.id/portal"),
+    )
+
+    expect(frame).toContain("GripHub API key")
+    expect(frame).toContain("Buat atau salin API key")
+  } finally {
+    fixture.app.renderer.destroy()
+  }
+})
+
+test("saves a GripHub key, waits for its catalog, and filters the picker to GripHub", async () => {
+  const captured: Array<string | undefined> = []
+  const fixture = await renderIntegration(undefined, undefined, undefined, {
+    integrationID: "griphub",
+    name: "GripHub Router",
+    methodLabel: "GripHub API key",
+    onConnected: (id) => captured.push(id),
+  })
+
+  try {
+    fixture.app.mockInput.pressEnter()
+    await fixture.app.waitFor(() => fixture.app.renderer.currentFocusedEditor instanceof TextareaRenderable)
+    await fixture.app.mockInput.typeText("  gh-key  ")
+    fixture.app.mockInput.pressEnter()
+
+    await fixture.app.waitForFrame((frame) => frame.includes("Key disimpan. Menunggu katalog GripHub…"))
+    expect(fixture.requests).toEqual([
+      { method: "POST", path: "/api/integration/griphub/connect/key", body: { key: "gh-key" } },
+    ])
+    await fixture.app.waitFor(() => captured.length === 1)
+    // No provider has loaded yet, so an undefined ID would open the global picker and list OpenCode's free models.
+    expect(captured).toEqual(["griphub"])
+  } finally {
+    fixture.app.renderer.destroy()
+  }
+})
+
 test("switches the selected account with enter and keeps the reactive account manager open", async () => {
   const fixture = await renderIntegration()
 
@@ -155,8 +270,10 @@ test("requires delete confirmation and preserves the account manager when anothe
 
     expect(fixture.requests).toEqual([{ method: "DELETE", path: "/api/credential/cred_work" }])
     expect(fixture.accounts).toEqual([{ type: "credential", method: "key", id: "cred_personal", label: "Personal" }])
-    expect(fixture.reads.model).toBe(0)
-    expect(fixture.reads.provider).toBe(0)
+    // Removing an account also drops what it contributed to the picker and the balance display.
+    await fixture.app.waitFor(() => fixture.reads.model > 0 && fixture.reads.provider > 0)
+    expect(fixture.reads.model).toBeGreaterThan(0)
+    expect(fixture.reads.provider).toBeGreaterThan(0)
     expect(fixture.app.captureCharFrame()).toContain("Add account")
     expect(fixture.app.captureCharFrame()).toContain("Personal")
   } finally {
@@ -202,6 +319,32 @@ test("says that removing an identity's shared sign-in signs out everywhere", asy
     fixture.app.mockInput.pressKey("d", { ctrl: true })
     await fixture.app.waitForFrame((frame) => frame.includes("Signed out of Acme SSO everywhere"))
     expect(fixture.requests).toEqual([{ method: "DELETE", path: "/api/credential/cred_acme" }])
+  } finally {
+    fixture.app.renderer.destroy()
+  }
+})
+
+test("disconnecting the last GripHub key closes the manager and refreshes models and providers", async () => {
+  const fixture = await renderIntegration(
+    undefined,
+    undefined,
+    [{ type: "credential", method: "key", id: "cred_grip", label: "GripHub Router" }],
+    { integrationID: "griphub", name: "GripHub Router" },
+  )
+
+  try {
+    fixture.app.mockInput.pressArrow("down")
+    fixture.app.mockInput.pressKey("d", { ctrl: true })
+    expect(fixture.requests).toEqual([])
+
+    fixture.app.mockInput.pressKey("d", { ctrl: true })
+    await fixture.app.waitForFrame((frame) => frame.includes("GripHub diputuskan"))
+    await fixture.app.waitFor(() => fixture.reads.model > 0 && fixture.reads.provider > 0)
+
+    expect(fixture.requests).toEqual([{ method: "DELETE", path: "/api/credential/cred_grip" }])
+    expect(fixture.reads.model).toBeGreaterThan(0)
+    expect(fixture.reads.provider).toBeGreaterThan(0)
+    expect(fixture.app.captureCharFrame()).not.toContain("Connected accounts")
   } finally {
     fixture.app.renderer.destroy()
   }
@@ -427,7 +570,21 @@ type Account = {
   readonly experimental?: { readonly identity?: string }
 }
 
-async function renderIntegration(activeLocation?: LocationRef, form?: FormFields, initial?: Account[]) {
+async function renderIntegration(
+  activeLocation?: LocationRef,
+  form?: FormFields,
+  initial?: Account[],
+  options?: {
+    integrationID?: string
+    name?: string
+    methodLabel?: string
+    /** Keeps the connect request pending until released, so a test can press Enter again while it is in flight. */
+    hold?: Promise<void>
+    onConnected?: (integrationID?: string) => void
+  },
+) {
+  const integrationID = options?.integrationID ?? "openai"
+  const integrationName = options?.name ?? "OpenAI"
   const events = createEventStream()
   const requests: Array<{ method: string; path: string; body?: unknown }> = []
   const locations: LocationRef[] = []
@@ -455,17 +612,18 @@ async function renderIntegration(activeLocation?: LocationRef, form?: FormFields
         location,
         data: [
           {
-            id: "openai",
-            name: "OpenAI",
-            methods: [{ type: "key", label: "API key", form }],
+            id: integrationID,
+            name: integrationName,
+            methods: [{ type: "key", label: options?.methodLabel ?? "API key", form }],
             connections: [...accounts, { type: "env", name: "OPENAI_API_KEY" }],
           },
         ],
       })
     }
 
-    if (request.method === "POST" && url.pathname === "/api/integration/openai/connect/key") {
+    if (request.method === "POST" && url.pathname === `/api/integration/${integrationID}/connect/key`) {
       requests.push({ method: request.method, path: url.pathname, body: await request.json() })
+      if (options?.hold) await options.hold
       return new Response(null, { status: 204 })
     }
 
@@ -490,7 +648,7 @@ async function renderIntegration(activeLocation?: LocationRef, form?: FormFields
         id: `evt_switched_${id}`,
         created: Date.now(),
         type: "credential.switched",
-        data: { integrationID: "openai", credentialID: id },
+        data: { integrationID, credentialID: id },
       })
       return new Response(null, { status: 204 })
     }
@@ -504,7 +662,7 @@ async function renderIntegration(activeLocation?: LocationRef, form?: FormFields
         id: `evt_updated_${id}`,
         created: Date.now(),
         type: "credential.updated",
-        data: { integrationID: "openai", credentialID: id },
+        data: { integrationID, credentialID: id },
       })
       return new Response(null, { status: 204 })
     }
@@ -518,14 +676,14 @@ async function renderIntegration(activeLocation?: LocationRef, form?: FormFields
         id: `evt_deleted_${id}`,
         created: Date.now(),
         type: "credential.updated",
-        data: { integrationID: "openai", credentialID: id },
+        data: { integrationID, credentialID: id },
       })
       if (active)
         events.emit({
           id: `evt_switched_${id}`,
           created: Date.now(),
           type: "credential.switched",
-          data: { integrationID: "openai", credentialID: accounts[0]?.id ?? null },
+          data: { integrationID, credentialID: accounts[0]?.id ?? null },
         })
       return new Response(null, { status: 204 })
     }
@@ -541,7 +699,11 @@ async function renderIntegration(activeLocation?: LocationRef, form?: FormFields
       location.set(activeLocation)
       void data.location.integration
         .sync(activeLocation)
-        .then(() => dialog.replace(() => <DialogIntegration integrationID="openai" autoConnect />))
+        .then(() =>
+          dialog.replace(() => (
+            <DialogIntegration integrationID={integrationID} autoConnect onConnected={options?.onConnected} />
+          )),
+        )
     })
     return null
   }
