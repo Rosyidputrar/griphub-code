@@ -194,3 +194,14 @@ test.each(
   expect(result.spans.find((span) => span.text.includes("griphub"))?.fg.intent).toBe("default")
   expect(result.spans.find((span) => span.text.includes("griphub"))?.fg.toInts()).toEqual(theme.right.toInts())
 })
+
+test.each([false, true])("exit never prints an opencode or GO wordmark (mono=%s)", async (mono) => {
+  const result = await renderSplash(
+    exitSplash({ title: "Review mini layout", session_id: sessionID, theme, mono }),
+    80,
+  )
+  const output = result.rows.join("\n")
+  expect(output).not.toContain("opencode")
+  expect(output).not.toContain("GO")
+  expect(mono ? result.rows[1].startsWith("[GH]") : result.rows[1].startsWith("█▀▀█")).toBe(true)
+})

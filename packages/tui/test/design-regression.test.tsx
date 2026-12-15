@@ -62,10 +62,12 @@ test("onboarding hint shows the connect steps only while disconnected", async ()
   expect(connected).not.toContain("Hubungkan GripHub")
 })
 
-test("the block logo draws the griphub wordmark at 80x24", async () => {
+test("the block logo draws the Griphub Router banner at 80x24", async () => {
   const output = await frame(() => <Logo />, { width: 80, height: 24 })
   expect(output).toContain("█▀▀█")
   expect(output).toContain("█▀▀▄")
+  expect(output).toContain("─────────")
+  expect(output).toContain("Router")
   expect(output).not.toContain("griphub code")
 })
 
@@ -90,6 +92,7 @@ test("Home at 80x24 fits the compact onboarding hint without clipping", async ()
   expect(output).not.toContain("Saldo tampil otomatis")
   expect(output).toContain("satu hub, semua model")
   expect(output).toContain("█▀▀█")
+  expect(output).toContain("Router")
   expect(output).not.toContain("griphub code")
 
   const rows = output.split("\n")
