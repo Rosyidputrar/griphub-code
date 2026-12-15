@@ -56,13 +56,16 @@ Tema brand menjadi default dan biaya ditampilkan dalam Rupiah.
 
 ## 0.3.6 — 2026-12-15
 
-Tampilan kredit dan koneksi GripHub.
+Billing live, tampilan kredit, dan koneksi GripHub.
 
-- Banner Home dan epilogue memakai wordmark **GripHub Router** yang diberikan pengguna.
-- Footer sesi menampilkan total kredit sesi, floor (`min X/req`), dan sisa kredit; Home menampilkan kredit + Rupiah.
-- Selama saldo belum dibaca live, Home menampilkan `memuat saldo…`, bukan saldo yang seolah final.
-- `/connect` menempatkan GripHub paling atas.
-- Setelah API key baru terhubung, katalog dan saldo di-retry singkat (5 detik lalu 20 detik) tanpa perlu restart service.
+- **Billing live**: plugin memantau `/api/user-usage/requests` tiap 5 detik dan saldo tiap 30 detik; total kredit sesi, floor (`creditsCharged == floor.minimum`), sisa saldo, serta 20 request terakhir ditulis ke snapshot dan ditampilkan di footer, Home, dan `/usage`.
+- **Banner**: Home dan epilogue memakai wordmark **GripHub Router** yang diberikan pengguna; mode terang mendapat palet kontras AA.
+- **Home**: status `belum terhubung` / `memeriksa GripHub…` / `memuat saldo…` / `saldo …` / `saldo terakhir …`; onboarding mengikuti kredensial, bukan katalog; placeholder mengarah ke `/connect` saat belum terhubung.
+- **Footer sesi**: `sesi 0,12 kr · terakhir 0,1 kr (floor) · sisa 45,44 kr`; estimasi ditandai `≈`, saldo basi ditandai `(basi)`.
+- **`/connect`**: GripHub paling atas, key di-trim/ditolak bila kosong, busy/double-submit dicegah, tautan Dashboard API Keys, picker setelah connect terfilter GripHub, dan logout langsung menyegarkan provider/model.
+- **`/usage`**: untuk pengguna GripHub menampilkan saldo, expiry, diskon, sesi ini, 20 request terakhir, dan tautan dashboard — bukan ajakan OpenCode Console.
+- **Model**: model gratis OpenCode disembunyikan dari picker dan tidak lagi menjadi default bila `griphub/*` tersedia; `GRIPHUB_SHOW_FREE_MODELS=1` untuk menampilkan kembali.
+- **Katalog**: timeout `/v1/models` tidak lagi mengganti katalog berharga dengan fallback tanpa context/floor; setelah key baru, katalog/saldo di-retry 5 detik lalu 20 detik.
 
 ## 0.3.5 — 2026-12-15
 
