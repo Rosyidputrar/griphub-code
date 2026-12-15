@@ -72,6 +72,10 @@ jobs:
         working-directory: packages/core
         run: bun test test/plugin/provider
 
+      - name: Test core models catalog
+        working-directory: packages/core
+        run: bun test test/models.test.ts
+
       - name: Test GripHub usage, model price, theme and design regression (tui)
         working-directory: packages/tui
         run: |
