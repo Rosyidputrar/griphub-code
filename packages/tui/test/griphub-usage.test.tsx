@@ -14,6 +14,7 @@ import {
   isBalanceStale,
   parse,
   read,
+  type Billing,
   type Snapshot,
 } from "../src/griphub-usage"
 import { GriphubStatus } from "../src/routes/home"
@@ -34,7 +35,38 @@ const snapshot: Snapshot = {
   models: [{ id: "glm-5.4", healthy: true, creditsPerMillion: 2, floorCredits: 1 }],
 }
 
-async function frame(usage?: Snapshot, props: { model?: string; effort?: string } = {}) {
+const billingRequest = {
+  id: 7,
+  model: "glm-5.4",
+  timestamp: new Date(now).toISOString(),
+  status: "success",
+  creditsCharged: 0.1,
+  floorMinimum: 0.1,
+  tokenCredits: 0.04,
+  inputTokens: 1_000,
+  outputTokens: 20,
+  reasoningTokens: 0,
+  cacheTokens: 0,
+  atFloor: true,
+}
+
+const billing: Billing = {
+  updatedAt: new Date(now).toISOString(),
+  polledAt: new Date(now).toISOString(),
+  requests: [billingRequest],
+  sessions: {
+    session: {
+      credits: 0.1,
+      exact: true,
+      updatedAt: new Date(now).toISOString(),
+      last: billingRequest,
+    },
+  },
+}
+
+const billable: Snapshot = { ...snapshot, balance: 45.44, billing }
+
+async function frame(usage?: Snapshot, props: { model?: string; effort?: string } = {}, width = 80) {
   const app = await testRender(
     () => (
       <TestTuiContexts>
@@ -45,7 +77,7 @@ async function frame(usage?: Snapshot, props: { model?: string; effort?: string 
         </ConfigProvider>
       </TestTuiContexts>
     ),
-    { width: 80, height: 24 },
+    { width, height: 24 },
   )
   try {
     await app.renderOnce()
@@ -84,6 +116,85 @@ test("parse rejects malformed snapshots", () => {
   expect(parse("not-json")).toBeUndefined()
   expect(parse({ updatedAt: 1, models: [] })).toBeUndefined()
   expect(parse({ updatedAt: snapshot.updatedAt, models: "none" })).toBeUndefined()
+})
+
+test("parse keeps billing with its session total and last request", () => {
+  expect(parse(billable)?.billing).toEqual(billing)
+  // An older file without billing stays valid and simply has no billing key.
+  expect(parse(snapshot)).not.toHaveProperty("billing")
+})
+
+test("parse drops malformed billing entries without losing the valid ones", () => {
+  const parsed = parse({
+    ...snapshot,
+    billing: {
+      updatedAt: billing.updatedAt,
+      polledAt: null,
+      requests: [null, "row", { id: 1 }, { ...billingRequest, model: undefined }, billingRequest],
+      sessions: {
+        broken: "session",
+        missingExact: { credits: 1, updatedAt: billing.updatedAt },
+        session: { credits: 0.1, exact: true, updatedAt: billing.updatedAt, last: { id: "bad" } },
+      },
+    },
+  })?.billing
+  expect(parsed?.polledAt).toBeNull()
+  expect(parsed?.requests).toEqual([billingRequest])
+  expect(parsed?.sessions).toEqual({
+    session: { credits: 0.1, exact: true, updatedAt: billing.updatedAt },
+  })
+})
+
+test("parse rejects a malformed billing block and ignores sensitive request fields", () => {
+  expect(parse({ ...snapshot, billing: "none" })?.billing).toBeUndefined()
+  expect(parse({ ...snapshot, billing: { updatedAt: 1 } })?.billing).toBeUndefined()
+  const parsed = parse({
+    ...snapshot,
+    billing: {
+      updatedAt: billing.updatedAt,
+      requests: [{ ...billingRequest, keyName: "secret", account: { email: "me@example" } }],
+      sessions: { session: billing.sessions.session },
+    },
+  })?.billing
+  expect(parsed?.requests[0]).toEqual(billingRequest)
+  expect(parsed?.requests[0]).not.toHaveProperty("keyName")
+  expect(parsed?.requests[0]).not.toHaveProperty("account")
+})
+
+test("parse caps requests and sessions at twenty, newest entries first", () => {
+  const requests = Array.from({ length: 25 }, (_, index) => ({
+    ...billingRequest,
+    id: 100 - index,
+    timestamp: new Date(now - index * 1_000).toISOString(),
+  }))
+  const sessions = Object.fromEntries(
+    Array.from({ length: 25 }, (_, index) => [
+      `session-${index}`,
+      { credits: index, exact: true, updatedAt: billing.updatedAt },
+    ]),
+  )
+  const parsed = parse({
+    ...snapshot,
+    billing: { updatedAt: billing.updatedAt, requests, sessions },
+  })?.billing
+  expect(parsed?.requests).toHaveLength(20)
+  expect(parsed?.requests[0]?.id).toBe(100)
+  expect(Object.keys(parsed?.sessions ?? {})).toHaveLength(20)
+  expect(parsed?.sessions["session-0"]).toEqual({ credits: 0, exact: true, updatedAt: billing.updatedAt })
+})
+
+test("parse derives a missing floor flag from the invoice it recorded", () => {
+  const withoutFlag = parse({
+    ...snapshot,
+    billing: {
+      updatedAt: billing.updatedAt,
+      requests: [{ ...billingRequest, atFloor: undefined }],
+      sessions: {},
+    },
+  })?.billing
+  expect(withoutFlag?.requests[0]?.atFloor).toBe(true)
+  expect(withoutFlag?.requests[0]?.floorMinimum).toBe(0.1)
+  expect(withoutFlag?.requests[0]?.status).toBe("success")
 })
 
 test("polling ignores a snapshot written before the last one and resets when the file disappears", () => {
@@ -161,6 +272,43 @@ test("the status line appends the selected model and effort", async () => {
 test("unknown model and effort are omitted from the status line", async () => {
   const output = await frame(snapshot)
   expect(output.trim()).toBe("● up · saldo 46,5 kr · Rp13.950")
+})
+
+test("the status line appends the newest request after a fresh balance", async () => {
+  expect((await frame(billable)).trim()).toBe(
+    "● up · saldo 45,44 kr · Rp13.632 · terakhir 0,1 kr (floor)",
+  )
+})
+
+test("a stale balance keeps the last-known label and still names the newest request", async () => {
+  const stale: Snapshot = { ...billable, balanceAt: staleBalance, balance: 41 }
+  expect((await frame(stale)).trim()).toBe(
+    "● up · saldo terakhir 41 kr / Rp12.300 · terakhir 0,1 kr (floor)",
+  )
+})
+
+test("a narrow status line drops the newest request before the balance", async () => {
+  const output = await frame(billable, {}, 40)
+  expect(output).toContain("saldo 45,44 kr · Rp13.632")
+  expect(output).not.toContain("terakhir")
+})
+
+test("a narrow stale status line keeps only the last-known balance", async () => {
+  const output = await frame({ ...billable, balanceAt: staleBalance, balance: 45.44 }, {}, 40)
+  expect(output).toContain("saldo terakhir 45,44 kr")
+  expect(output).not.toContain("Rp")
+  expect(output).not.toContain("terakhir 0,1")
+})
+
+test("a request that did not hit the floor has no floor tag", async () => {
+  const plain: Snapshot = {
+    ...billable,
+    billing: {
+      ...billing,
+      requests: [{ ...billingRequest, creditsCharged: 0.25, floorMinimum: 0.1, atFloor: false }],
+    },
+  }
+  expect((await frame(plain)).trim()).toBe("● up · saldo 45,44 kr · Rp13.632 · terakhir 0,25 kr")
 })
 
 test("an old balance reads as a last-known value, and the selected model sets health", async () => {

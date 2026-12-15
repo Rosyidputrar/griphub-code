@@ -19,7 +19,8 @@ import { FadeInText } from "../component/fade-in-text"
 import { Stack } from "../design/primitives"
 import { densityFor, gap, measureFor, space } from "../design/tokens"
 import { copy } from "../copy"
-import { createGriphubUsage, formatCredits, formatRupiah, health, isBalanceStale, type Snapshot } from "../griphub-usage"
+import { createGriphubUsage, formatCredits, formatRequestCharge, formatRupiah, health, isBalanceStale, type Snapshot } from "../griphub-usage"
+import { stringWidth } from "../util/string-width"
 
 const placeholder = {
   normal: copy.prompt.home,
@@ -171,21 +172,46 @@ export function Home() {
 
 export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?: string }) {
   const theme = useTheme()
+  const dimensions = useTerminalDimensions()
   return (
     <Show when={props.usage}>
       {(usage) => {
         const state = () => health(usage().models, props.model)
         const balance = () => usage().balance
         const stale = () => isBalanceStale(usage(), Date.now())
+        const icon = () => (state() === "up" ? "● up" : "○ down")
+        // No live reading yet: say we are waiting instead of presenting an unknown balance as final.
         const label = () => {
           const value = balance()
-          // No live reading yet: say we are waiting instead of presenting an unknown balance as final.
           if (value === null) return usage().balanceAt ? "saldo tidak diketahui" : "memuat saldo…"
-          // The portal's credits lead; rupiah stays as the familiar conversion of the same balance.
-          return stale()
-            ? `saldo terakhir ${formatCredits(value)} / ${formatRupiah(value)}`
-            : `saldo ${formatCredits(value)} · ${formatRupiah(value)}`
+          return stale() ? `saldo terakhir ${formatCredits(value)}` : `saldo ${formatCredits(value)}`
         }
+        const last = () => {
+          const request = usage().billing?.requests[0]
+          return request ? `terakhir ${formatRequestCharge(request)}` : undefined
+        }
+        const width = () => dimensions().width - (dimensions().width < 44 ? 2 : 4)
+        const append = (keep: { rupiah: boolean; last: boolean; tail: boolean }) => {
+          const value = balance()
+          const parts = [
+            keep.rupiah && value !== null ? `${stale() ? "/" : "·"} ${formatRupiah(value)}` : undefined,
+            keep.last ? last() : undefined,
+            keep.tail ? props.model : undefined,
+            keep.tail ? props.effort : undefined,
+          ]
+          return parts.flatMap((part) => (part ? [` ${part}`] : [])).join(" ·")
+        }
+        // The newest request goes first, then the rupiah conversion, then the model and effort.
+        const candidates = [
+          { rupiah: true, last: true, tail: true },
+          { rupiah: true, last: false, tail: true },
+          { rupiah: true, last: false, tail: false },
+          { rupiah: false, last: false, tail: true },
+          { rupiah: false, last: false, tail: false },
+        ] as const
+        const shown = () =>
+          candidates.find((option) => stringWidth(`${icon()} · ${label()}${append(option)}`) <= width()) ??
+          candidates[candidates.length - 1]
         return (
           <text fg={theme.text.muted}>
             <span
@@ -193,7 +219,7 @@ export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?
                 fg: state() === "up" ? theme.text.feedback.success.base : theme.text.feedback.error.base,
               }}
             >
-              {state() === "up" ? "● up" : "○ down"}
+              {icon()}
             </span>
             {/* The theme has no money role yet, so a live balance maps to warning; a stale one stays muted. */}
             {" · "}
@@ -204,8 +230,7 @@ export function GriphubStatus(props: { usage?: Snapshot; model?: string; effort?
             >
               {label()}
             </span>
-            {props.model ? ` · ${props.model}` : ""}
-            {props.effort ? ` · ${props.effort}` : ""}
+            {append(shown())}
           </text>
         )
       }}

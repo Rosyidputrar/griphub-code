@@ -257,6 +257,143 @@ test("a session estimate below the model floor is labeled as the floor", async (
   }
 })
 
+function billedSnapshot(input: {
+  balanceAt?: string
+  balance?: number
+  credits: number
+  exact: boolean
+  charge: number
+  floorMinimum?: number | null
+  atFloor: boolean
+}): Snapshot {
+  const updatedAt = new Date().toISOString()
+  const request = {
+    id: 1,
+    model: "glm-5.4",
+    timestamp: updatedAt,
+    status: "success",
+    creditsCharged: input.charge,
+    floorMinimum: input.floorMinimum ?? input.charge,
+    tokenCredits: null,
+    inputTokens: 5_700,
+    outputTokens: 0,
+    reasoningTokens: 0,
+    cacheTokens: 0,
+    atFloor: input.atFloor,
+  }
+  return {
+    updatedAt,
+    balanceAt: input.balanceAt ?? updatedAt,
+    balance: input.balance ?? 45.44,
+    discountRate: null,
+    creditExpiresAt: null,
+    models: [{ id: "glm-5.4", healthy: true, creditsPerMillion: 2, floorCredits: 0.01 }],
+    billing: {
+      updatedAt,
+      polledAt: updatedAt,
+      requests: [request],
+      sessions: {
+        session: { credits: input.credits, exact: input.exact, updatedAt, last: request },
+      },
+    },
+  }
+}
+
+function billedFrame(snapshot: Snapshot, width: number) {
+  return testRender(
+    () => (
+      <PromptFooter context={pricedContext(0.002181818181818182)} sessionID="session" mode="normal" showDetails snapshot={snapshot} />
+    ),
+    { width, height: 2 },
+  )
+}
+
+test("an exact session total shows the last request's floor, not the session floor", async () => {
+  const app = await billedFrame(billedSnapshot({ credits: 0.12, exact: true, charge: 0.1, atFloor: true }), 80)
+  try {
+    await app.renderOnce()
+    expect(app.captureCharFrame()).toContain(
+      "5.7K (3%) · sesi 0,12 kr · terakhir 0,1 kr (floor) · sisa 45,44 kr",
+    )
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("an inexact session total is marked as an estimate and a non-floor request is plain", async () => {
+  const app = await billedFrame(
+    billedSnapshot({ credits: 0.25, exact: false, charge: 0.25, floorMinimum: 0.1, atFloor: false }),
+    80,
+  )
+  try {
+    await app.renderOnce()
+    const frame = app.captureCharFrame()
+    expect(frame).toContain("sesi ≈0,25 kr · terakhir 0,25 kr · sisa 45,44 kr")
+    expect(frame).not.toContain("(floor)")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("a stale balance in the prompt footer is labeled instead of shown as live", async () => {
+  const stale = billedSnapshot({
+    balanceAt: new Date(Date.now() - 11 * 60_000).toISOString(),
+    credits: 0.12,
+    exact: true,
+    charge: 0.1,
+    atFloor: true,
+  })
+  const wide = await billedFrame(stale, 80)
+  try {
+    await wide.renderOnce()
+    const frame = wide.captureCharFrame()
+    expect(frame).toContain("sesi 0,12 kr · terakhir 0,1 kr (floor) · sisa 45,44 (basi)")
+  } finally {
+    wide.renderer.destroy()
+  }
+  const narrow = await billedFrame(stale, 40)
+  try {
+    await narrow.renderOnce()
+    expect(narrow.captureCharFrame()).toContain("sesi 0,12 kr · sisa 45,44 (basi)")
+  } finally {
+    narrow.renderer.destroy()
+  }
+})
+
+test("a narrow footer keeps the session total and balance before the last request", async () => {
+  const app = await billedFrame(billedSnapshot({ credits: 0.12, exact: true, charge: 0.1, atFloor: true }), 40)
+  try {
+    await app.renderOnce()
+    const frame = app.captureCharFrame()
+    expect(frame).toContain("sesi 0,12 kr · sisa 45,44 kr")
+    expect(frame).not.toContain("terakhir")
+    expect(frame).not.toContain("(floor)")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("without billing the footer falls back to the session cost estimate", async () => {
+  const snapshot: Snapshot = {
+    updatedAt: new Date().toISOString(),
+    balanceAt: new Date().toISOString(),
+    balance: 45.44,
+    discountRate: null,
+    creditExpiresAt: null,
+    models: [{ id: "glm-5.4", healthy: true, creditsPerMillion: 2, floorCredits: 0.01 }],
+  }
+  const app = await billedFrame(snapshot, 80)
+  try {
+    await app.renderOnce()
+    const frame = app.captureCharFrame()
+    expect(frame).toContain("≈0,12 kr · min 0,01/req · sisa 45,44 kr")
+    expect(frame).not.toContain("sesi")
+    expect(frame).not.toContain("terakhir")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
 function pricedContext(cost: number) {
   const color = RGBA.fromInts(200, 200, 200)
   return {

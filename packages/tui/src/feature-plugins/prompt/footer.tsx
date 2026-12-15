@@ -9,7 +9,7 @@ import { createGoal, GoalStatus } from "./goal"
 import { busyCounts, busyTab } from "../../routes/session/composer/tabs"
 import { useConfig } from "../../config"
 import { usdIDR } from "../../util/griphub-rate"
-import { createGriphubUsage, CREDIT_RUPIAH, formatCredits, type Snapshot } from "../../griphub-usage"
+import { createGriphubUsage, CREDIT_RUPIAH, formatCredits, formatRequestCharge, isBalanceStale, type Snapshot } from "../../griphub-usage"
 
 const GRIPHUB_USD_IDR = usdIDR()
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
@@ -46,19 +46,33 @@ export function PromptFooter(props: {
     )
     const cost = props.context.data.session.cost(props.sessionID)
     const snapshot = currentUsage()
+    // Billing carries the portal's own session total and last request; the cost estimate stays as the fallback.
+    const billing = snapshot?.billing?.sessions[props.sessionID]
+    const last = billing?.last
     const model = snapshot?.models.find((item) => item.id === session.model?.id)
     const floor = model?.floorCredits ?? undefined
     const credits = (cost * GRIPHUB_USD_IDR) / CREDIT_RUPIAH
     const remaining = snapshot?.balance
+    const stale = snapshot ? isBalanceStale(snapshot, Date.now()) : false
     return promptFooterStatus({
       width: dimensions().width,
       context: context ? formatContextUsage(context.tokens, context.percent) : undefined,
-      credits:
-        cost > 0
+      // A session total is exact only once every estimate in it was replaced by a final portal invoice.
+      credits: billing
+        ? `sesi ${billing.exact ? "" : "≈"}${formatCredits(billing.credits)}`
+        : cost > 0
           ? `≈${formatCredits(credits)}${floor !== undefined && credits < floor ? " (floor)" : ""}`
           : undefined,
-      floor: floor === undefined ? undefined : `min ${formatCredits(floor, false)}/req`,
-      balance: remaining == null ? undefined : `sisa ${formatCredits(remaining)}`,
+      last: last ? `terakhir ${formatRequestCharge(last)}` : undefined,
+      // The floor is per request in billing mode; the old estimate only knows the session's model floor.
+      floor: !billing && floor !== undefined ? `min ${formatCredits(floor, false)}/req` : undefined,
+      balance:
+        remaining == null
+          ? undefined
+          : stale
+            ? // The unit is already clear from the session total, and `(basi)` keeps the narrow footer honest.
+              `sisa ${formatCredits(remaining, false)} (basi)`
+            : `sisa ${formatCredits(remaining)}`,
       // Credits supersede the rupiah estimate when a snapshot priced the session; without one it is all we have.
       rupiah: snapshot || cost <= 0 ? undefined : `≈Rp${rupiah.format(cost * GRIPHUB_USD_IDR)}`,
     })
@@ -188,13 +202,14 @@ function promptFooterLayout(input: { width: number; usage: string[]; shortcuts: 
 }
 
 /**
- * The session estimate and the remaining balance outrank the context and the floor when the footer is narrow; the floor
- * and the rupiah estimate fill whatever width is left.
+ * The session total and the remaining balance outrank the context, the last request and the model floor when the footer
+ * is narrow; the last request and the rupiah estimate fill whatever width is left.
  */
 function promptFooterStatus(input: {
   width: number
   context?: string
   credits?: string
+  last?: string
   floor?: string
   balance?: string
   rupiah?: string
@@ -202,11 +217,12 @@ function promptFooterStatus(input: {
   const parts = {
     context: input.context,
     credits: input.credits,
+    last: input.last,
     floor: input.floor,
     balance: input.balance,
     rupiah: input.rupiah,
   }
-  const order = ["context", "credits", "floor", "balance", "rupiah"] as const
+  const order = ["context", "credits", "last", "floor", "balance", "rupiah"] as const
   const kept = new Set<(typeof order)[number]>()
   if (parts.credits) kept.add("credits")
   if (!kept.size && parts.context) kept.add("context")
@@ -214,7 +230,7 @@ function promptFooterStatus(input: {
     stringWidth(
       order.flatMap((key) => (kept.has(key) && parts[key] ? [parts[key]] : [])).join(" · "),
     ) <= Math.max(0, input.width - 8)
-  for (const key of ["balance", "context", "floor", "rupiah"] as const) {
+  for (const key of ["balance", "context", "last", "floor", "rupiah"] as const) {
     if (!parts[key]) continue
     kept.add(key)
     if (!fits()) kept.delete(key)

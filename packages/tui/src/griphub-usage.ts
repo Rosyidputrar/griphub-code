@@ -9,6 +9,41 @@ export type Model = {
   readonly floorCredits: number | null
 }
 
+/** One portal request, reduced to the fields the TUI reads; `keyName` and other account fields never reach this side. */
+export type BillingRequest = {
+  readonly id: number
+  readonly model: string
+  readonly timestamp: string
+  readonly status: string
+  readonly creditsCharged: number
+  readonly floorMinimum: number | null
+  readonly tokenCredits: number | null
+  readonly inputTokens: number
+  readonly outputTokens: number
+  readonly reasoningTokens: number
+  readonly cacheTokens: number
+  /** Whether the invoice is the model floor rather than the token volume. */
+  readonly atFloor: boolean
+}
+
+/** The local total for one session: exact once every estimate was replaced by a final portal invoice. */
+export type SessionBilling = {
+  readonly credits: number
+  readonly exact: boolean
+  readonly updatedAt: string
+  /** The last request attached to this session; its floor is not the session total. */
+  readonly last?: BillingRequest
+}
+
+export type Billing = {
+  /** When billing last changed (a request, session or pending), not when the snapshot was written. */
+  readonly updatedAt: string
+  /** When the portal request history was last polled successfully, or null when unknown. */
+  readonly polledAt: string | null
+  readonly requests: readonly BillingRequest[]
+  readonly sessions: Readonly<Record<string, SessionBilling>>
+}
+
 export type Snapshot = {
   /** When this snapshot was written; it is not the age of the balance. */
   readonly updatedAt: string
@@ -18,11 +53,15 @@ export type Snapshot = {
   readonly discountRate: number | null
   readonly creditExpiresAt: string | null
   readonly models: readonly Model[]
+  /** Live request billing; absent in files written before the field existed. */
+  readonly billing?: Billing
 }
 
 const FILE = "usage.json"
 /** Credits are priced in rupiah at Rp300 each. */
 export const CREDIT_RUPIAH = 300
+/** The snapshot carries at most this many requests and sessions; the newest entries win. */
+export const BILLING_LIMIT = 20
 const POLL_INTERVAL = 5_000
 
 /** Past this age a balance is a last-known value instead of a live one. */
@@ -48,9 +87,69 @@ function model(input: unknown): Model | undefined {
   }
 }
 
+function billingRequest(input: unknown): BillingRequest | undefined {
+  if (!isRecord(input) || typeof input.id !== "number" || typeof input.model !== "string") return undefined
+  if (typeof input.timestamp !== "string") return undefined
+  const creditsCharged = numberOrNull(input.creditsCharged)
+  if (creditsCharged === null) return undefined
+  const floorMinimum = numberOrNull(input.floorMinimum)
+  return {
+    id: input.id,
+    model: input.model,
+    timestamp: input.timestamp,
+    status: typeof input.status === "string" ? input.status : "",
+    creditsCharged,
+    floorMinimum,
+    tokenCredits: numberOrNull(input.tokenCredits),
+    inputTokens: numberOrNull(input.inputTokens) ?? 0,
+    outputTokens: numberOrNull(input.outputTokens) ?? 0,
+    reasoningTokens: numberOrNull(input.reasoningTokens) ?? 0,
+    cacheTokens: numberOrNull(input.cacheTokens) ?? 0,
+    // A file written before the field existed still identifies a floor from the invoice it recorded.
+    atFloor:
+      typeof input.atFloor === "boolean"
+        ? input.atFloor
+        : floorMinimum !== null && creditsCharged === floorMinimum,
+  }
+}
+
+function billingSession(input: unknown): SessionBilling | undefined {
+  if (!isRecord(input) || typeof input.exact !== "boolean" || typeof input.updatedAt !== "string") return undefined
+  const credits = numberOrNull(input.credits)
+  if (credits === null) return undefined
+  const last = billingRequest(input.last)
+  return { credits, exact: input.exact, updatedAt: input.updatedAt, ...(last ? { last } : {}) }
+}
+
+/** Billing is decoded on the same lenient terms as the rest of the file: a broken entry is absent data, not a crash. */
+function billing(input: unknown): Billing | undefined {
+  if (!isRecord(input) || typeof input.updatedAt !== "string") return undefined
+  const requests = Array.isArray(input.requests) ? input.requests : []
+  const sessions = isRecord(input.sessions) ? input.sessions : {}
+  return {
+    updatedAt: input.updatedAt,
+    polledAt: stringOrNull(input.polledAt),
+    requests: requests
+      .flatMap((item) => {
+        const entry = billingRequest(item)
+        return entry ? [entry] : []
+      })
+      .slice(0, BILLING_LIMIT),
+    sessions: Object.fromEntries(
+      Object.entries(sessions)
+        .flatMap(([id, item]) => {
+          const entry = billingSession(item)
+          return entry ? [[id, entry] as const] : []
+        })
+        .slice(0, BILLING_LIMIT),
+    ),
+  }
+}
+
 /** Reads the written snapshot leniently: a malformed file is absent data, not a crash. */
 export function parse(input: unknown): Snapshot | undefined {
   if (!isRecord(input) || typeof input.updatedAt !== "string" || !Array.isArray(input.models)) return undefined
+  const parsedBilling = billing(input.billing)
   return {
     updatedAt: input.updatedAt,
     // Files written before the field existed report an unknown balance time, not the snapshot write time.
@@ -62,6 +161,8 @@ export function parse(input: unknown): Snapshot | undefined {
       const entry = model(item)
       return entry ? [entry] : []
     }),
+    // Keep the key absent when the file has no billing, so an older snapshot shape stays unchanged.
+    ...(parsedBilling ? { billing: parsedBilling } : {}),
   }
 }
 
@@ -78,6 +179,11 @@ export function formatRupiah(credits: number) {
 /** The portal's own unit, e.g. `46,04 kr`; two decimals keeps tiny balances readable. */
 export function formatCredits(value: number, withUnit = true) {
   return `${creditFormat.format(value)}${withUnit ? " kr" : ""}`
+}
+
+/** One request's charge, tagged when the portal billed the model floor instead of the token volume. */
+export function formatRequestCharge(request: Pick<BillingRequest, "creditsCharged" | "atFloor">) {
+  return `${formatCredits(request.creditsCharged)}${request.atFloor ? " (floor)" : ""}`
 }
 
 /** Health of the selected model when the snapshot knows it, otherwise whether any model is healthy. */
