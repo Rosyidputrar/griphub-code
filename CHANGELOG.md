@@ -54,6 +54,16 @@ Tema brand menjadi default dan biaya ditampilkan dalam Rupiah.
 - Memakai peran warna brand untuk status dan uang.
 - Memakai perintah `griphub` dan menampilkan biaya dalam Rupiah.
 
+## 0.3.6 — 2026-12-15
+
+Tampilan kredit dan koneksi GripHub.
+
+- Banner Home dan epilogue memakai wordmark **GripHub Router** yang diberikan pengguna.
+- Footer sesi menampilkan total kredit sesi, floor (`min X/req`), dan sisa kredit; Home menampilkan kredit + Rupiah.
+- Selama saldo belum dibaca live, Home menampilkan `memuat saldo…`, bukan saldo yang seolah final.
+- `/connect` menempatkan GripHub paling atas.
+- Setelah API key baru terhubung, katalog dan saldo di-retry singkat (5 detik lalu 20 detik) tanpa perlu restart service.
+
 ## 0.3.5 — 2026-12-15
 
 Port background server dipilih otomatis.
