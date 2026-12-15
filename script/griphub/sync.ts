@@ -12,16 +12,25 @@
  * Config ditulis atomik dengan `jsonc-parser`, jadi komentar dan key lain tetap utuh.
  */
 
-import { buildProvider, updateConfig, writeConfigFile, type Catalog, type Health, type Portal } from "./catalog"
+import {
+  buildProvider,
+  httpError,
+  requireBase,
+  updateConfig,
+  writeConfigFile,
+  type Catalog,
+  type Health,
+  type Portal,
+} from "./catalog"
 
-const BASE = process.env.GRIPHUB_BASE ?? "https://griphubrouter.web.id"
+const BASE = requireBase(process.env.GRIPHUB_BASE)
 const KEY = process.env.GRIPHUB_API_KEY
 if (!KEY) throw new Error("GRIPHUB_API_KEY belum di-set")
 
 const headers = { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" }
 const get = async (path: string) => {
   const response = await fetch(`${BASE}${path}`, { headers })
-  if (!response.ok) throw new Error(`${path}: HTTP ${response.status} ${await response.text()}`)
+  if (!response.ok) throw httpError(path, response)
   return response.json()
 }
 

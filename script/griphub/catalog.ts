@@ -55,6 +55,28 @@ export type Health = {
 
 const defaultModel = "griphub/glm-5.4"
 const defaultSmallModel = "griphub/deepseek-v4.1-flash"
+const defaultBaseURL = "https://griphubrouter.web.id"
+const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"])
+
+/**
+ * The API key rides on every request, so GripHub is only reached over TLS.
+ * Plain HTTP stays available for a local test server and must not point anywhere else.
+ */
+export function requireBase(raw: string | undefined) {
+  const value = raw ?? defaultBaseURL
+  const url = URL.parse(value)
+  if (!url) throw new Error(`GRIPHUB_BASE bukan URL valid: ${value}`)
+  if (url.protocol === "https:" || (url.protocol === "http:" && loopbackHosts.has(url.hostname))) return value
+  throw new Error(
+    `GRIPHUB_BASE harus https://; http:// hanya diizinkan untuk localhost, 127.0.0.1, atau [::1]: ${value}`,
+  )
+}
+
+/** An error body can echo internal state; keep only the status and content type. */
+export function httpError(path: string, response: Response) {
+  const type = response.headers.get("content-type")
+  return new Error(`${path}: HTTP ${response.status}${type ? ` (${type})` : ""}`)
+}
 
 export type ModelConfig = {
   name: string

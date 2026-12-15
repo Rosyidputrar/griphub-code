@@ -6,7 +6,16 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parse } from "jsonc-parser"
 import { modelHealthy, price } from "../../packages/core/src/plugin/provider/griphub"
-import { buildProvider, updateConfig, writeConfigFile, type Catalog, type Health, type Portal } from "./catalog"
+import {
+  buildProvider,
+  httpError,
+  requireBase,
+  updateConfig,
+  writeConfigFile,
+  type Catalog,
+  type Health,
+  type Portal,
+} from "./catalog"
 
 const catalog: Catalog["data"] = [
   {
@@ -150,5 +159,34 @@ describe("griphub config writer", () => {
     expect(await readdir(directory)).toEqual(["opencode.json"])
     expect((await stat(file)).mode & 0o777).toBe(0o600)
     expect(parse(await readFile(file, "utf8")).providers.griphub.name).toBe("GripHub")
+  })
+})
+
+describe("griphub sync endpoint", () => {
+  test("defaults to https", () => {
+    expect(requireBase(undefined)).toBe("https://griphubrouter.web.id")
+    expect(requireBase("https://griphubrouter.web.id")).toBe("https://griphubrouter.web.id")
+  })
+
+  test("rejects plain http outside loopback before fetching", () => {
+    expect(() => requireBase("http://griphubrouter.web.id")).toThrow(/https:\/\//)
+    expect(() => requireBase("http://192.168.1.2:8787")).toThrow(/localhost/)
+    expect(() => requireBase("http://localhost.evil.example")).toThrow(/localhost/)
+    expect(() => requireBase("bukan url")).toThrow(/URL valid/)
+  })
+
+  test.each(["http://localhost:8787", "http://127.0.0.1:8787", "http://[::1]:8787"])(
+    "allows plain http for the local test server %s",
+    (base) => {
+      expect(requireBase(base)).toBe(base)
+    },
+  )
+
+  test("reports an error status without echoing the response body", () => {
+    const response = new Response("secret", { status: 500, headers: { "content-type": "text/plain" } })
+    const error = httpError("/v1/models", response)
+    expect(error.message).toBe("/v1/models: HTTP 500 (text/plain)")
+    expect(error.message).not.toContain("secret")
+    expect(httpError("/v1/models", new Response(null, { status: 401 })).message).toBe("/v1/models: HTTP 401")
   })
 })
