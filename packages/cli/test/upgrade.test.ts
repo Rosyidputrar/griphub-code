@@ -117,6 +117,15 @@ describe.concurrent("automatic update checks", () => {
       ["fetch", ["https://feed.example/update/api/test/cli/npm?current=0.0.0-test"]],
     ])
   }, 30_000)
+
+  test("do not fetch when the feed is not an https URL", async () => {
+    const result = await inspect({ GRIPHUB_UPDATE_FEED: "http://feed.example/update" })
+    expect(result.exitCode).toBe(0)
+    expect(result.events).toEqual([
+      ["result", null],
+      ["fetch", []],
+    ])
+  }, 30_000)
 })
 
 describe("updater service without an update feed", () => {
@@ -142,6 +151,27 @@ describe("updater service without an update feed", () => {
     expect(result.spawnCalls).toBe(0)
     expect(result.commands).toEqual([])
   }, 30_000)
+
+  ;[
+    ["an http feed", "http://feed.example/update"],
+    ["a non-URL feed", "feed.example/update"],
+  ].forEach(([label, feed]) => {
+    test(`${label} is treated as unconfigured and contacts nothing`, async () => {
+      const result = await realUpdater(feed, (updater) =>
+        Effect.all([updater.upgrade("npm", "9.9.9").pipe(Effect.flip), updater.latest().pipe(Effect.flip)], {
+          concurrency: 1,
+        }),
+      )
+      expect(result.value.map((error) => error.message)).toEqual([
+        expect.stringContaining("Feed pembaruan griphub belum tersedia"),
+        expect.stringContaining("Feed pembaruan griphub belum tersedia"),
+      ])
+      result.value.forEach((error) => expect(error.message).toContain("https"))
+      expect(result.fetchCalls).toBe(0)
+      expect(result.spawnCalls).toBe(0)
+      expect(result.commands).toEqual([])
+    }, 30_000)
+  })
 })
 
 describe("updater service with an opt-in feed", () => {
@@ -171,6 +201,30 @@ describe("updater service with an opt-in feed", () => {
     reject(result)
     expect(result.value.message).toContain('"evil-pkg"')
   }, 30_000)
+
+  test("rejects the squatted griphub-evil package before spawning", async () => {
+    const result = await realUpdater(
+      feed,
+      (updater) => updater.upgrade("npm", "9.9.9").pipe(Effect.flip),
+      () => ({ version: "9.9.9", metadata: { package: "griphub-evil" } }),
+    )
+    reject(result)
+    expect(result.value.message).toContain('"griphub-evil"')
+  }, 30_000)
+
+  ;["griphub", "griphub-code", "@griphub/cli"].forEach((packageName) => {
+    test(`accepts the exact griphub package "${packageName}" and allowlists its scripts`, async () => {
+      const result = await realUpdater(
+        feed,
+        (updater) => updater.upgrade("npm", "9.9.9").pipe(Effect.flip),
+        () => ({ version: "9.9.9", metadata: { package: packageName } }),
+      )
+      expect(result.commands).toHaveLength(1)
+      expect(result.commands[0]).toContain(`--allow-scripts=${packageName}`)
+      expect(result.commands[0]).toContain(`${packageName}@9.9.9`)
+      expect(result.spawnCalls).toBe(0)
+    }, 30_000)
+  })
 
   test("fails when the feed does not publish its own package", async () => {
     const missing = await realUpdater(

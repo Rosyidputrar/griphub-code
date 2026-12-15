@@ -269,12 +269,41 @@ jobs:
           echo "catatan rilis:"
           cat "$notes_file"
 
+          # Create the release as a draft so a partial upload never becomes visible. Only the draft this
+          # run created is removed (with its tag); an existing tag already failed the pre-checks above.
+          assets=(dist-release/assets/griphub-*.tar.gz dist-release/assets/griphub-windows-x64.zip dist-release/assets/SHA256SUMS)
+          expected="$(printf '%s\n' "${assets[@]##*/}" | sort)"
+          created=false
+          rollback() {
+            echo "publish $tag gagal; menghapus draft yang baru dibuat" >&2
+            if [[ "$created" == true ]]; then
+              gh release delete "$tag" --yes --cleanup-tag || echo "gagal menghapus draft $tag" >&2
+            fi
+            exit 1
+          }
+
           gh release create "$tag" \
+            --draft \
             --target "${{ github.sha }}" \
             --title "GripHub Code $tag" \
-            --notes-file "$notes_file"
-          gh release upload "$tag" dist-release/assets/*
-          gh release view "$tag" --json url,assets
+            --notes-file "$notes_file" || exit 1
+          created=true
+
+          gh release upload "$tag" "${assets[@]}" || rollback
+          uploaded="$(gh release view "$tag" --json assets --jq '.assets[].name' | sort)" || rollback
+          if [[ "$uploaded" != "$expected" ]]; then
+            echo "aset rilis $tag tidak lengkap; diharapkan:" >&2
+            printf '%s\n' "$expected" >&2
+            echo "terunggah:" >&2
+            printf '%s\n' "$uploaded" >&2
+            rollback
+          fi
+          if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != "true" ]]; then
+            echo "rilis $tag tidak lagi berstatus draft sebelum publish" >&2
+            rollback
+          fi
+          gh release edit "$tag" --draft=false || rollback
+          gh release view "$tag" --json url,assets,isDraft
 
       - name: Dry run summary
         if: inputs.dry_run == true

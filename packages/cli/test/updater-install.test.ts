@@ -618,7 +618,73 @@ it.live("brew and winget reject a feed without a griphub package before spawning
   }),
 )
 
-;["opencode", "evil-pkg"].forEach((offered) => {
+it.live("brew and winget reject the squatted griphub-evil package before spawning", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture(() => ({}), "@opencode/cli", false, "griphub-evil", "griphub-evil")
+    expect(yield* test.updater.method()).toBeUndefined()
+    const errors = yield* Effect.all(
+      [
+        test.updater.upgrade("brew", "2.3.4").pipe(Effect.flip),
+        test.updater.upgrade("winget", "2.3.4").pipe(Effect.flip),
+      ],
+      { concurrency: 1 },
+    )
+    for (const error of errors) {
+      expect(error).toBeInstanceOf(Updater.UpgradeError)
+      expect(error.message).toContain("Feed pembaruan griphub belum tersedia")
+      expect(error.message).toContain('"griphub-evil"')
+    }
+    expect(test.commands).toEqual([])
+    expect(test.requests).toHaveLength(2)
+  }),
+)
+
+it.live("brew detects the exact griphub formula case-insensitively", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture(() => ({}), "@opencode/cli", false, "Griphub", "Griphub")
+    expect(yield* test.updater.method()).toBe("brew")
+    yield* test.updater.upgrade("brew", "2.3.4")
+    expect(test.commands).toEqual([["brew", "upgrade", "Griphub"]])
+  }),
+)
+
+it.live("winget rejects a squatted package identifier while keeping the exact one", () =>
+  Effect.gen(function* () {
+    const evil = yield* fixture(
+      () => ({}),
+      "@opencode/cli",
+      false,
+      "griphub",
+      undefined,
+      (root) =>
+        Effect.succeed(
+          path.join(
+            root,
+            "AppData",
+            "Local",
+            "Microsoft",
+            "WinGet",
+            "Packages",
+            "GriphubEvil_Microsoft.Winget.Source_8wekyb3d8bbwe",
+            "opencode.exe",
+          ),
+        ),
+    )
+    expect(yield* evil.updater.method()).toBeUndefined()
+    expect(evil.commands).toEqual([])
+    const exact = yield* fixture(
+      () => ({}),
+      "@opencode/cli",
+      false,
+      "griphub",
+      undefined,
+      (root) => Effect.succeed(wingetExecutable(root)),
+    )
+    expect(yield* exact.updater.method()).toBe("winget")
+  }),
+)
+
+;["opencode", "evil-pkg", "griphub-evil", "@griphub/cli-evil"].forEach((offered) => {
   it.live(`npm rejects the feed package "${offered}" before spawning`, () =>
     Effect.gen(function* () {
       const test = yield* fixture(() => ({}), "@opencode/cli", false, offered)
@@ -631,6 +697,50 @@ it.live("brew and winget reject a feed without a griphub package before spawning
     }),
   )
 })
+
+// The allowlist is exact, so every listed griphub-owned name still installs with its own allow-scripts entry.
+;["griphub", "griphub-code", "@griphub/cli"].forEach((packageName) => {
+  it.live(`npm installs the exact griphub package "${packageName}" from the feed`, () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(() => ({}), "@opencode/cli", false, packageName)
+      yield* test.updater.upgrade("npm", "2.3.4")
+      expect(test.commands).toHaveLength(1)
+      expect(test.commands[0]).toContain(`--allow-scripts=${packageName}`)
+      expect(test.commands[0]).toContain(`${packageName}@2.3.4`)
+      expect(test.requests).toHaveLength(1)
+    }),
+  )
+})
+
+;["http://feed.example/update", "feed.example/update", "ftp://feed.example/update"].forEach((feed) => {
+  it.live(`a non-https feed "${feed}" is unconfigured and contacts nothing`, () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(() => ({}), "@opencode/cli", false, "griphub-code", undefined, undefined, { feed })
+      const [upgrade, latest] = yield* Effect.all(
+        [test.updater.upgrade("npm", "2.3.4").pipe(Effect.flip), test.updater.latest().pipe(Effect.flip)],
+        { concurrency: 1 },
+      )
+      for (const error of [upgrade, latest]) {
+        expect(error).toBeInstanceOf(Updater.UpgradeError)
+        expect(error.message).toContain("Feed pembaruan griphub belum tersedia")
+        expect(error.message).toContain("https")
+      }
+      expect(test.requests).toEqual([])
+      expect(test.commands).toEqual([])
+    }),
+  )
+})
+
+it.live("an https feed reaches the update service", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture(() => ({}), "@opencode/cli", false, "griphub-code", undefined, undefined, {
+      feed: "https://feed.example/update/",
+    })
+    yield* test.updater.upgrade("npm", "2.3.4")
+    expect(test.requests).toEqual(["https://feed.example/update/api/local/cli/npm?current=local"])
+    expect(test.commands).toHaveLength(1)
+  }),
+)
 
 it.live("npm installs the griphub feed package with its allow-scripts allowlist", () =>
   Effect.gen(function* () {

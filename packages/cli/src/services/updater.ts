@@ -59,9 +59,12 @@ const installNames: Record<Method, string> = {
   winget: "WinGet",
 }
 
-// The opt-in feed may only publish griphub-owned packages. Upstream OpenCode packages (and anything else the feed
-// names) would overwrite this build, so validate the name before any package manager runs.
-const griphubPackage = /^griphub($|[-/])/i
+// The opt-in feed may only publish these griphub-owned packages. Match the full name, case-insensitively: a prefix
+// check would accept a squatted package such as "griphub-evil", and upstream OpenCode packages (or anything else the
+// feed names) would overwrite this build, so validate the name before any package manager runs.
+const griphubPackages = ["griphub", "griphub-code", "@griphub/cli"]
+const isGriphubPackage = (name: string) =>
+  griphubPackages.some((candidate) => candidate.toLowerCase() === name.toLowerCase())
 
 const wingetArgs = (packageName: string) => [
   "--id",
@@ -79,6 +82,17 @@ function updatesUnavailable() {
     detail:
       "This build has no update feed configured, so it does not contact the OpenCode update service or run its installer.",
     retry: "Reinstall griphub code from the source that provided this build.",
+  })
+}
+
+// A GRIPHUB_UPDATE_FEED value that is not an https URL is ignored. Say so plainly instead of silently acting as if
+// no feed had been requested; the updater still fails closed without any network request or install.
+function feedUnavailable() {
+  return new UpgradeError({
+    title: "Feed pembaruan griphub belum tersedia",
+    detail:
+      "Feed pembaruan griphub belum tersedia: GRIPHUB_UPDATE_FEED bukan URL https yang valid, jadi tidak ada permintaan jaringan atau instalasi yang dijalankan.",
+    retry: "Arahkan GRIPHUB_UPDATE_FEED ke feed https yang menerbitkan paket griphub, atau instal ulang dari sumber resmi.",
   })
 }
 
@@ -180,9 +194,13 @@ const make = Effect.gen(function* () {
   const flock = yield* EffectFlock.Service
   const installedVersion = yield* Ref.make(OPENCODE_VERSION)
   // Griphub builds ship without an update feed, so automatic updates stay opt-in. Setting
-  // GRIPHUB_UPDATE_FEED to the update API base URL opts in; otherwise no request leaves the process.
-  // An empty or whitespace-only value is unconfigured, not a base URL, so normalize it to undefined.
-  const updateFeed = process.env.GRIPHUB_UPDATE_FEED?.trim().replace(/\/+$/, "") || undefined
+  // GRIPHUB_UPDATE_FEED to an https update API base URL opts in; otherwise no request leaves the process.
+  // An empty, whitespace-only, non-URL, or plain-http value is unconfigured, so a misconfigured or downgraded
+  // feed cannot make the updater contact a plaintext endpoint.
+  const requestedFeed = process.env.GRIPHUB_UPDATE_FEED?.trim().replace(/\/+$/, "") || undefined
+  const updateFeed = requestedFeed && URL.parse(requestedFeed)?.protocol === "https:" ? requestedFeed : undefined
+  // A rejected value stays unconfigured; explain it rather than pretending no feed was requested.
+  const unavailable = () => (requestedFeed && !updateFeed ? feedUnavailable() : updatesUnavailable())
   const channel = OPENCODE_CHANNEL.replace(/[^a-zA-Z0-9._-]/g, "-")
   const executable = yield* fs.realPath(process.execPath).pipe(Effect.orElseSucceed(() => process.execPath))
   const installedPackage = yield* Effect.gen(function* () {
@@ -197,11 +215,11 @@ const make = Effect.gen(function* () {
   }).pipe(Effect.orElseSucceed(() => undefined))
   // Only a griphub-owned Homebrew formula may own the running binary; upstream formulas are left alone.
   const formula = executable.match(/[\\/]Cellar[\\/]([^\\/]+?)[\\/]/)?.[1]
-  const installedFormula = formula && griphubPackage.test(formula) ? formula : undefined
+  const installedFormula = formula && isGriphubPackage(formula) ? formula : undefined
   // WinGet extracts portable packages into a directory named after the package identifier. Only griphub's own
   // package may own the running binary; an upstream WinGet install is left alone.
   const wingetInstall = executable.match(/[\\/]winget[\\/]packages[\\/]([^\\/]+?)_/i)?.[1]
-  const installedWinget = wingetInstall !== undefined && griphubPackage.test(wingetInstall)
+  const installedWinget = wingetInstall !== undefined && isGriphubPackage(wingetInstall)
   // Volta packages (tools/image/packages) and mise's npm backend (installs/npm-<name>) keep their own record of the
   // installed version, so updating the copy in place would leave it stale. npm globals under a Volta or mise Node
   // (tools/image/node, installs/node) are ordinary npm installs.
@@ -349,7 +367,7 @@ const make = Effect.gen(function* () {
 
   const release = Effect.fnUntraced(function* (method?: Method) {
     // Fail closed before any network request when no feed is configured.
-    if (!updateFeed) return yield* Effect.fail(updatesUnavailable())
+    if (!updateFeed) return yield* Effect.fail(unavailable())
     const feed = updateFeed
     // Homebrew and WinGet have their own feed endpoints. Upstream formula and package indexes are never consulted.
     const distribution = method === "brew" ? "homebrew" : method === "winget" ? "winget" : "npm"
@@ -392,7 +410,7 @@ const make = Effect.gen(function* () {
         ),
     })
     const packageName = data.metadata?.package
-    if (!data.version || !packageName || !griphubPackage.test(packageName))
+    if (!data.version || !packageName || !isGriphubPackage(packageName))
       return yield* Effect.fail(feedPackageUnavailable(method ?? "npm", packageName))
     return { package: packageName, version: data.version }
   })
@@ -406,7 +424,7 @@ const make = Effect.gen(function* () {
               : release(method).pipe(Effect.map((data) => data.version)),
           ),
         )
-      : Effect.fail(updatesUnavailable())
+      : Effect.fail(unavailable())
 
   const managedError = (owner: { name: string; command: string }, target: string) =>
     new UpgradeError({
@@ -419,7 +437,7 @@ const make = Effect.gen(function* () {
   const managedMessage = (error: UpgradeError) => `${error.title}. Update it with ${error.command}`
 
   const managed = Effect.fnUntraced(function* (input?: string) {
-    if (!updateFeed) return yield* Effect.fail(updatesUnavailable())
+    if (!updateFeed) return yield* Effect.fail(unavailable())
     if (!installedOwner) return
     if (input !== undefined && !parseReleaseVersion(input))
       return yield* Effect.fail(new Error(`Invalid version: ${input}`))
@@ -487,7 +505,7 @@ const make = Effect.gen(function* () {
   const upgrade = Effect.fnUntraced(function* (method: Method, input: string) {
     if (!parseReleaseVersion(input)) return yield* Effect.fail(new Error(`Invalid version: ${input}`))
     // Explicit upgrades are also offline without a feed: never run the package manager or installer.
-    if (!updateFeed) return yield* Effect.fail(updatesUnavailable())
+    if (!updateFeed) return yield* Effect.fail(unavailable())
     // The upstream installer would replace griphub code with OpenCode, so the curl path never runs it.
     if (method === "curl") return yield* Effect.fail(installerDisabled())
     const version = input.trim().replace(/^v/, "")
@@ -638,7 +656,7 @@ const make = Effect.gen(function* () {
   })
 
   const apply = Effect.fn("cli.updater.apply")(function* (version: string) {
-    if (!updateFeed) return yield* Effect.fail(updatesUnavailable())
+    if (!updateFeed) return yield* Effect.fail(unavailable())
     if (yield* install(version)) return
     const error = yield* managed(version)
     return yield* Effect.fail(
