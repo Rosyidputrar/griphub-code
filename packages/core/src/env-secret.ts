@@ -1,10 +1,12 @@
 export * as EnvSecret from "./env-secret.js"
 
 import { and, asc, eq, isNull, or } from "drizzle-orm"
-import { Clock, Context, Effect, Layer, Schema } from "effect"
+import { Clock, Context, Effect, Layer, Schema, Stream } from "effect"
 import { EnvSecret } from "@opencode/schema/env-secret"
+import { Integration } from "@opencode/schema/integration"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { Bus } from "./bus.js"
+import { CredentialTable } from "./credential/sql.js"
 import { Database } from "./database/database.js"
 import { EnvSecretRedact } from "./env-secret/redact.js"
 import { EnvSecretTable } from "./env-secret/sql.js"
@@ -118,6 +120,15 @@ const layer = Layer.effect(
     const redactors = new Map<ProjectSchema.ID, EnvSecretRedact.Redactor>()
     // Retain values rotated or removed during this server's lifetime so retained shell output files stay scrubbed.
     const retired = new Map<string, Array<{ readonly name: string; readonly value: string }>>()
+    // A redactor caches the credential values it saw. Saving or switching a connection must rebuild it so the new key
+    // is scrubbed and a removed one is not mistaken for the active secret.
+    yield* bus
+      .subscribe()
+      .pipe(
+        Stream.filter((event) => event.type === "credential.updated" || event.type === "credential.switched"),
+        Stream.runForEach(() => Effect.sync(() => redactors.clear())),
+        Effect.forkScoped({ startImmediately: true }),
+      )
 
     const rememberRetired = (key: string, name: string, value: string) => {
       const current = retired.get(key) ?? []
@@ -279,12 +290,25 @@ const layer = Layer.effect(
       const cached = redactors.get(projectID)
       if (cached) return cached
       const active = yield* resolve(projectID)
-      // The GripHub provider reads its key from the environment, so it is never stored in EnvSecret.
-      // Include it in the active set without changing the resolver's own output.
+      // The GripHub provider accepts its key from the environment or from /connect. Register both values under a safe
+      // name; the credential value is only read to build the redactor and is never logged or returned.
       const griphubKey = process.env.GRIPHUB_API_KEY?.trim()
+      const saved = yield* db
+        .select({ value: CredentialTable.value })
+        .from(CredentialTable)
+        .where(eq(CredentialTable.integration_id, Integration.ID.make("griphub")))
+        .orderBy(asc(CredentialTable.active), asc(CredentialTable.time_created), asc(CredentialTable.id))
+        .all()
+        .pipe(Effect.orDie)
+      // Every saved GripHub key is a secret, including one a rotation left behind, so all of them are registered.
+      const credentialKeys = saved.flatMap((row) => (row.value?.type === "key" ? [row.value.key] : []))
       const previous = [...(retired.get("global") ?? []), ...(retired.get(scopeKey("project", projectID)) ?? [])]
       const built = EnvSecretRedact.create(
-        griphubKey ? { ...active, GRIPHUB_API_KEY: griphubKey } : active,
+        [
+          ...Object.entries(active).map(([name, value]) => ({ name, value })),
+          ...(griphubKey ? [{ name: "GRIPHUB_API_KEY", value: griphubKey }] : []),
+          ...credentialKeys.map((value) => ({ name: "GRIPHUB_API_KEY", value })),
+        ],
         previous,
       )
       redactors.set(projectID, built)

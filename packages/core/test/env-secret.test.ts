@@ -4,6 +4,7 @@ import { Effect, Layer, Queue, Schema, Stream } from "effect"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { Bus } from "@opencode/core/bus"
 import { Config } from "@opencode/core/config"
+import { Credential } from "@opencode/core/credential"
 import { Database } from "@opencode/core/database/database"
 import { EnvSecret } from "@opencode/core/env-secret"
 import { EnvSecretInstructions } from "@opencode/core/env-secret/instructions"
@@ -21,6 +22,7 @@ import { Session } from "@opencode/core/session"
 import { Shell } from "@opencode/core/shell"
 import { Tool } from "@opencode/core/tool"
 import { EnvSecretTool } from "@opencode/core/tool/plugin/env-secret"
+import { Integration } from "@opencode/schema/integration"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { tmpdirScoped } from "./fixture/tmpdir"
@@ -88,7 +90,7 @@ describe("EnvSecretRedact", () => {
 })
 
 const storageIt = testEffect(
-  AppNodeBuilder.build(LayerNode.group([Database.node, Bus.node, EnvSecret.node])),
+  AppNodeBuilder.build(LayerNode.group([Database.node, Bus.node, Credential.node, EnvSecret.node])),
 )
 
 describe("EnvSecret.Service", () => {
@@ -222,6 +224,40 @@ describe("EnvSecret.Service", () => {
         expect(redactor.text("stored=sk_stored_secret_1234")).toBe("stored=[REDACTED:ELEVENLABS_API_KEY]")
         // The environment key is redacted but never added to the resolver's output.
         expect(yield* secrets.resolve(projectID)).toEqual({ ELEVENLABS_API_KEY: "sk_stored_secret_1234" })
+      } finally {
+        if (previous === undefined) delete process.env.GRIPHUB_API_KEY
+        else process.env.GRIPHUB_API_KEY = previous
+      }
+    }),
+  )
+
+  storageIt.effect("redacts the GripHub key saved through /connect without changing stored secrets", () =>
+    Effect.gen(function* () {
+      const db = (yield* Database.Service).db
+      const secrets = yield* EnvSecret.Service
+      const credentials = yield* Credential.Service
+      const projectID = ProjectSchema.ID.make("proj_griphub_credential_redact")
+      yield* upsertProject(db, { id: projectID, canonical: AbsolutePath.make("/tmp/proj-griphub-credential-redact") })
+
+      const previous = process.env.GRIPHUB_API_KEY
+      const credentialKey = "ghr_connect_secret_5678"
+      try {
+        // The environment key must not mask the credential path: this account was saved by /connect alone.
+        delete process.env.GRIPHUB_API_KEY
+        const created = yield* credentials.create({
+          integrationID: Integration.ID.make("griphub"),
+          label: "GripHub",
+          value: Credential.Key.make({ type: "key", key: credentialKey }),
+        })
+        expect(created.value.type).toBe("key")
+
+        const redactor = yield* secrets.redactor(projectID)
+        expect(redactor.active).toBe(true)
+        expect(redactor.text(`key=${credentialKey}`)).toBe("key=[REDACTED:GRIPHUB_API_KEY]")
+        expect(redactor.value({ apiKey: credentialKey })).toEqual({ apiKey: "[REDACTED:GRIPHUB_API_KEY]" })
+        // The redactor never adds the credential to EnvSecret's own resolver or summaries.
+        expect(yield* secrets.resolve(projectID)).toEqual({})
+        expect(JSON.stringify(yield* secrets.list())).not.toContain(credentialKey)
       } finally {
         if (previous === undefined) delete process.env.GRIPHUB_API_KEY
         else process.env.GRIPHUB_API_KEY = previous

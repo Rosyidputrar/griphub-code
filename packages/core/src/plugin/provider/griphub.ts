@@ -189,6 +189,8 @@ export const GriphubPlugin = define({
       balanceAt: 0,
       keyHash: undefined as string | undefined,
       at: 0,
+      // The last portal outcome, kept with the account so a switch never shows the previous key's error.
+      status: undefined as GriphubUsage.Status | undefined,
     }
     // Billing lives in a pure state object until a publish copies it into the snapshot. Pollers bind to the key they
     // adopted, so a switch drops the previous account's history before reading the next one.
@@ -206,6 +208,10 @@ export const GriphubPlugin = define({
     // A scheduled retry belongs to the key that scheduled it. A switch or logout clears the map, so the next account
     // starts with its own two attempts instead of inheriting the previous account's budget.
     const retries = new Map<string, { attempts: number; pending: boolean }>()
+    // Each started GripHub step promises its model floor for its session. A parallel request only sees the floors of
+    // the other sessions, so ten subagents cannot all pass the same live balance. Only the floor is reserved: a long
+    // output can still cost more than the gate saw, so this narrows the parallel overspend window rather than closing it.
+    const reservations = GriphubUsage.reservationBook()
     const resetUsage = () => {
       usage.value = undefined
       usage.live = false
@@ -213,9 +219,17 @@ export const GriphubPlugin = define({
       usage.balanceAt = 0
       usage.keyHash = undefined
       usage.at = 0
+      usage.status = undefined
       retries.clear()
+      reservations.clear()
       resetBilling()
       billingKey = undefined
+    }
+    // Return whether the category changed: a repeated auth failure updates `at` without forcing a snapshot write.
+    const setStatus = (status: GriphubUsage.Status) => {
+      const changed = usage.status?.state !== status.state
+      usage.status = status
+      return changed
     }
     const billingView = (now: number): GriphubUsage.Billing => ({
       // A state nobody touched yet is as fresh as this write; after that it carries the last real change.
@@ -235,6 +249,8 @@ export const GriphubPlugin = define({
           // Capture the account state before the clock yield so a key switch cannot pair it with another hash.
           const value = usage.value ?? { balance: null, discountRate: null, creditExpiresAt: null }
           const balanceAt = usage.balanceAt
+          const status = usage.status
+          const reserved = reservations.total()
           const models = catalog.models
           const now = yield* Clock.currentTimeMillis
           // A switch may have deleted the file while this fiber waited; never resurrect the previous account's snapshot.
@@ -250,6 +266,8 @@ export const GriphubPlugin = define({
               usage: value,
               models,
               billing: billingView(now),
+              ...(status ? { status } : {}),
+              ...(reserved > 0 ? { reserved } : {}),
             }),
           }).pipe(Effect.ignore)
         }),
@@ -291,15 +309,27 @@ export const GriphubPlugin = define({
           // Back off to the next interval even when the portal is down.
           const bound = usage.keyHash
           usage.at = started
-          const body = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
-            Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
-            Effect.map(usageFrom),
-            Effect.timeout("4 seconds"),
-            Effect.orElseSucceed(() => undefined),
+          const read = yield* Effect.result(
+            get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
+              Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
+              Effect.map(usageFrom),
+              Effect.timeout("4 seconds"),
+            ),
           )
-          // A switch during the read makes this response belong to another account; never apply it.
+          const body = Result.isSuccess(read) ? read.success : undefined
+          // A switch during the read makes this response belong to another account; never apply it or its status.
           const readAt = yield* Clock.currentTimeMillis
-          if (!body || usage.keyHash !== bound) {
+          if (usage.keyHash !== bound) {
+            // Keep a recently live balance gating for up to five minutes; a restored or expired one fails open.
+            const reading = GriphubUsage.failed(usage.value, { live: usage.live, liveAt: usage.liveAt }, readAt)
+            usage.live = reading.live
+            return reading
+          }
+          if (!body) {
+            if (Result.isFailure(read)) {
+              const changed = setStatus(GriphubUsage.statusFromError(read.failure, readAt, usage.status))
+              if (changed) yield* publishSoon()
+            }
             // Keep a recently live balance gating for up to five minutes; a restored or expired one fails open.
             const reading = GriphubUsage.failed(usage.value, { live: usage.live, liveAt: usage.liveAt }, readAt)
             usage.live = reading.live
@@ -310,6 +340,7 @@ export const GriphubPlugin = define({
           usage.liveAt = readAt
           usage.balanceAt = readAt
           usage.keyHash = keyHash
+          setStatus(GriphubUsage.statusOk(readAt))
           yield* publishSoon()
           return { balance: body.balance, live: true } satisfies GriphubUsage.Reading
         }),
@@ -332,13 +363,24 @@ export const GriphubPlugin = define({
             yield* removeSnapshot()
           }
           const bound = usage.keyHash
-          const body = yield* get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
-            Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
-            Effect.timeout("10 seconds"),
-            Effect.orElseSucceed(() => undefined),
+          const read = yield* Effect.result(
+            get(http, `${cloud}/api/user-usage`, apiKey, ctx.app).pipe(
+              Effect.flatMap(HttpClientResponse.schemaBodyJson(Usage)),
+              Effect.timeout("10 seconds"),
+            ),
           )
+          const body = Result.isSuccess(read) ? read.success : undefined
           const readAt = yield* Clock.currentTimeMillis
-          if (!body || usage.keyHash !== bound) {
+          if (usage.keyHash !== bound) {
+            // A failed background refresh keeps a recent live balance gating; after five minutes it fails open.
+            usage.live = GriphubUsage.stillLive({ live: usage.live, liveAt: usage.liveAt }, readAt)
+            return
+          }
+          if (!body) {
+            if (Result.isFailure(read)) {
+              const changed = setStatus(GriphubUsage.statusFromError(read.failure, readAt, usage.status))
+              if (changed) yield* publishSoon()
+            }
             // A failed background refresh keeps a recent live balance gating; after five minutes it fails open.
             usage.live = GriphubUsage.stillLive({ live: usage.live, liveAt: usage.liveAt }, readAt)
             return
@@ -349,6 +391,7 @@ export const GriphubPlugin = define({
           usage.balanceAt = readAt
           usage.keyHash = keyHash
           usage.at = readAt
+          setStatus(GriphubUsage.statusOk(readAt))
           yield* publishSoon()
         }),
       )
@@ -357,13 +400,14 @@ export const GriphubPlugin = define({
     // The request history has its own endpoint and timer. The loop awaits each GET before sleeping, so a slow portal
     // cannot stack polls; the balance refresh stays on the existing `refreshSnapshot` path behind the fetch gate.
     const readBilling = Effect.fnUntraced(function* (apiKey: string) {
-      const body = yield* get(http, `${cloud}/api/user-usage/requests?limit=50`, apiKey, ctx.app).pipe(
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(BillingList)),
-        Effect.timeout("4 seconds"),
-        Effect.orElseSucceed(() => undefined),
+      const read = yield* Effect.result(
+        get(http, `${cloud}/api/user-usage/requests?limit=50`, apiKey, ctx.app).pipe(
+          Effect.flatMap(HttpClientResponse.schemaBodyJson(BillingList)),
+          Effect.timeout("4 seconds"),
+        ),
       )
-      if (!body) return undefined
-      return GriphubUsage.billingRequests(body.items)
+      if (Result.isFailure(read)) return { error: read.failure }
+      return { requests: GriphubUsage.billingRequests(read.success.items) }
     })
     // Replaces local estimates with the portal's invoice and applies delta updates for a changed request id.
     const applyBilling = (incoming: readonly GriphubUsage.BillingRequest[], now: number) => {
@@ -384,7 +428,7 @@ export const GriphubPlugin = define({
         const keyHash = apiKey ? SharedCache.fingerprint(apiKey) : undefined
         syncBillingKey(keyHash)
         if (apiKey && keyHash) {
-          const requests = yield* readBilling(apiKey).pipe(Effect.orElseSucceed(() => undefined))
+          const read = yield* readBilling(apiKey)
           const now = yield* Clock.currentTimeMillis
           // A switch while the GET was in flight belongs to another account; never apply its answer. Comparing against
           // both the read's key and the poller's binding closes the window where a balance tick adopts a new key first.
@@ -394,6 +438,13 @@ export const GriphubPlugin = define({
             SharedCache.fingerprint(current.apiKey) === keyHash &&
             billingKey === keyHash &&
             usage.keyHash === keyHash
+          if (stillCurrent) {
+            const changed = "error" in read
+              ? setStatus(GriphubUsage.statusFromError(read.error, now, usage.status))
+              : setStatus(GriphubUsage.statusOk(now))
+            if (changed) yield* publishSoon()
+          }
+          const requests = "requests" in read ? read.requests : undefined
           if (requests && stillCurrent) {
             applyBilling(requests, now)
             if (
@@ -468,15 +519,11 @@ export const GriphubPlugin = define({
       (event) =>
         Effect.gen(function* () {
           const reading = yield* readUsage()
-          // Gate on what this request actually costs to start: the floor of the requested model. An unknown model falls
-          // back to the cheapest floor in the catalog, and an empty catalog to the shared minimum.
-          const catalog = discovered.value?.models ?? []
-          const floors = catalog.flatMap((item) =>
-            typeof item.floorCredits === "number" && Number.isFinite(item.floorCredits) ? [item.floorCredits] : [],
-          )
-          const requested = catalog.find((item) => item.id === event.model.id)?.floorCredits
-          const required = requested ?? (floors.length > 0 ? Math.min(...floors) : GriphubBudget.minimumCredits)
-          if (!GriphubUsage.blocks(reading, required)) return
+          // Gate on what this request actually costs to start: the floor of the requested model. Another session's
+          // in-flight step has already promised its own floor, so only this session's reservation is excluded.
+          const required = floorFor(discovered.value?.models ?? [], event.model.id)
+          const reserved = reservations.total(event.sessionID)
+          if (!GriphubUsage.blocks(reading, required, reserved)) return
           // A 402 is what opencode maps to a quota error, so a step fails as an exhausted balance rather than auth.
           event.response = new Response(
             JSON.stringify({ error: { message: "Saldo kredit GripHub tidak mencukupi untuk melanjutkan." } }),
@@ -516,6 +563,7 @@ export const GriphubPlugin = define({
               for (const [id, step] of steps) {
                 if (step.sessionID === event.data.sessionID) steps.delete(id)
               }
+              reservations.forget(event.data.sessionID)
               billing = GriphubUsage.forgetSession(
                 billing,
                 event.data.sessionID,
@@ -528,6 +576,15 @@ export const GriphubPlugin = define({
                 steps.set(event.data.assistantMessageID, {
                   sessionID: event.data.sessionID,
                   model: event.data.model,
+                })
+                // Promise at least this model's floor for the step's session; the gate in `http.request` is unchanged,
+                // it only subtracts what other sessions have promised.
+                reservations.start({
+                  stepID: event.data.assistantMessageID,
+                  sessionID: event.data.sessionID,
+                  model: event.data.model.id,
+                  floorCredits: floorFor(discovered.value?.models ?? [], event.data.model.id),
+                  keyHash: usage.keyHash,
                 })
                 // The pending exists before the step ends, so a fast request row can claim it immediately.
                 billing = GriphubUsage.startStep(billing, {
@@ -543,6 +600,7 @@ export const GriphubPlugin = define({
             }
             const step = steps.get(event.data.assistantMessageID)
             steps.delete(event.data.assistantMessageID)
+            if (step) reservations.end(step.sessionID, event.data.assistantMessageID)
             if (!step || step.model.providerID !== providerID) return
             // A failed step is still billed when the provider reported the tokens it consumed.
             const tokens = event.data.tokens
@@ -771,6 +829,15 @@ function get(http: HttpClient.HttpClient, url: string, apiKey: string, app: App.
       HttpClientRequest.setHeader("User-Agent", App.useragent(app)),
     ),
   )
+}
+
+/** The floor a request must have before it starts, from the requested model or the cheapest known one. */
+function floorFor(catalog: readonly Discovered[], modelID: string) {
+  const floors = catalog.flatMap((item) =>
+    typeof item.floorCredits === "number" && Number.isFinite(item.floorCredits) ? [item.floorCredits] : [],
+  )
+  const requested = catalog.find((item) => item.id === modelID)?.floorCredits
+  return requested ?? (floors.length > 0 ? Math.min(...floors) : GriphubBudget.minimumCredits)
 }
 
 const usageFrom = (body: typeof Usage.Type): GriphubUsage.Usage => ({

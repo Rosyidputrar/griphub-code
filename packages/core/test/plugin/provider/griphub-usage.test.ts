@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test"
 import { NodeFileSystem } from "@effect/platform-node"
-import { Deferred, Effect, Fiber, FileSystem, Option } from "effect"
+import { Cause, Deferred, Effect, Fiber, FileSystem, Option } from "effect"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { GriphubUsage } from "@opencode/core/plugin/provider/griphub-usage"
@@ -68,6 +68,34 @@ describe("griphub usage snapshot", () => {
       expect(JSON.parse(text)).toEqual(snapshot)
       const info = yield* Effect.promise(() => fs.stat(target))
       expect(info.mode & 0o777).toBe(0o600)
+      expect(yield* GriphubUsage.restore(files, directory, keyHash)).toEqual({
+        ...usage,
+        balanceAt: "2026-12-14T02:30:00.000Z",
+      })
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  )
+
+  it.effect("restores a file that also carries status and reservation fields", () =>
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem
+      const root = (yield* tmpdirScoped("griphub-usage-")).path
+      const directory = path.join(root, "griphub")
+      const snapshot = GriphubUsage.snapshot({
+        now: Date.parse("2026-12-14T03:00:00.000Z"),
+        keyHash,
+        balanceAt,
+        usage,
+        models,
+        status: GriphubUsage.statusOk(balanceAt),
+        reserved: 0.2,
+      })
+      yield* GriphubUsage.write(files, { directory, snapshot })
+
+      const stored = yield* Effect.promise(() => Bun.file(path.join(directory, "usage.json")).json())
+      expect(stored.status.state).toBe("ok")
+      expect(stored.reserved).toBe(0.2)
+      expect(stored.available).toBe(47.75)
+      // The extra fields do not make an otherwise valid file unreadable.
       expect(yield* GriphubUsage.restore(files, directory, keyHash)).toEqual({
         ...usage,
         balanceAt: "2026-12-14T02:30:00.000Z",
@@ -279,6 +307,99 @@ describe("griphub usage snapshot", () => {
       yield* Deferred.succeed(release, undefined)
       expect(Option.getOrUndefined(yield* Fiber.join(first))).toBe(1)
       expect(gets).toBe(1)
+    }),
+  )
+
+  it.effect("reserves each session's floor so a second parallel step sees the remaining balance", () =>
+    Effect.sync(() => {
+      const book = GriphubUsage.reservationBook()
+      const stepA = { stepID: "step-a", sessionID: "ses-a", model: "glm-5.4", floorCredits: 0.1 }
+      const stepB = { stepID: "step-b", sessionID: "ses-b", model: "glm-5.4", floorCredits: 0.1 }
+      // A starts first and is the only reservation the gate can see.
+      book.start(stepA)
+      expect(GriphubUsage.blocks({ balance: 0.15, live: true }, 0.1, book.total("ses-a"))).toBe(false)
+
+      // B starts while A is still in flight, so the same live balance now has only 0.05 available to B.
+      book.start(stepB)
+      expect(book.available(0.15, "ses-a")).toBeCloseTo(0.05)
+      expect(book.available(0.15, "ses-b")).toBeCloseTo(0.05)
+      expect(GriphubUsage.blocks({ balance: 0.15, live: true }, 0.1, book.total("ses-b"))).toBe(true)
+
+      // A ended releases its floor, so the waiting session now passes even on the same live balance.
+      book.end("ses-a", "step-a")
+      expect(book.available(0.15, "ses-b")).toBe(0.15)
+      expect(GriphubUsage.blocks({ balance: 0.15, live: true }, 0.1, book.total("ses-b"))).toBe(false)
+    }),
+  )
+
+  it.effect("fails open on an unknown balance and clears on a key switch or deleted session", () =>
+    Effect.sync(() => {
+      const book = GriphubUsage.reservationBook()
+      book.start({ stepID: "step-a", sessionID: "ses-a", model: "glm-5.4", floorCredits: 0.1 })
+      book.start({ stepID: "step-b", sessionID: "ses-b", model: "glm-5.4", floorCredits: 0.1 })
+
+      // Unknown and restored balances never reserve anything away; the live flag still decides the gate.
+      expect(book.available(null, "ses-b")).toBeNull()
+      expect(GriphubUsage.blocks({ balance: null, live: true }, 0.1, book.total("ses-b"))).toBe(false)
+
+      // A deleted session drops just its own promise; a key switch clears the whole book.
+      book.forget("ses-a")
+      expect(book.total("ses-b")).toBe(0)
+      expect(book.size).toBe(1)
+      book.clear()
+      expect(book.size).toBe(0)
+
+      // A late end event for a replaced step must not release the newer reservation.
+      book.start({ stepID: "step-new", sessionID: "ses-a", model: "glm-5.4", floorCredits: 0.1 })
+      book.end("ses-a", "step-old")
+      expect(book.size).toBe(1)
+      expect(book.total()).toBe(0.1)
+    }),
+  )
+
+  it.effect("serializes reserved and available without changing the old snapshot shape", () =>
+    Effect.sync(() => {
+      const at = Date.parse("2026-12-14T03:00:00.000Z")
+      const plain = GriphubUsage.snapshot({ now: at, keyHash, balanceAt, usage, models })
+      expect("reserved" in plain).toBe(false)
+      expect("available" in plain).toBe(false)
+      expect("status" in plain).toBe(false)
+
+      const reserved = GriphubUsage.snapshot({ now: at, keyHash, balanceAt, usage, models, reserved: 0.2 })
+      expect(reserved.reserved).toBe(0.2)
+      expect(reserved.available).toBe(47.75)
+
+      // The status is optional and serializes only the category and times, never an API body.
+      const status = GriphubUsage.statusOk(at)
+      const withStatus = GriphubUsage.snapshot({ now: at, keyHash, balanceAt, usage, models, status })
+      expect(withStatus.status).toEqual(status)
+      expect(JSON.stringify(withStatus)).not.toContain("body")
+    }),
+  )
+
+  it.effect("classifies portal errors without reading a body and keeps the last success time", () =>
+    Effect.sync(() => {
+      const now = Date.parse("2026-12-14T03:00:00.000Z")
+      expect(GriphubUsage.classifyStatus(401)).toBe("auth")
+      expect(GriphubUsage.classifyStatus(403)).toBe("cloudflare")
+      expect(GriphubUsage.classifyStatus(429)).toBe("network")
+      expect(GriphubUsage.classifyStatus(503)).toBe("network")
+      expect(GriphubUsage.classifyStatus(404)).toBe("unknown")
+      expect(GriphubUsage.retryAfterMillis("12", now)).toBe(12_000)
+      expect(GriphubUsage.retryAfterMillis("2026-12-14T03:00:05.000Z", now)).toBe(5_000)
+      expect(GriphubUsage.retryAfterMillis("nonsense", now)).toBeUndefined()
+
+      const ok = GriphubUsage.statusOk(now)
+      expect(ok).toEqual({
+        state: "ok",
+        at: "2026-12-14T03:00:00.000Z",
+        lastSuccessAt: "2026-12-14T03:00:00.000Z",
+      })
+      const failed = GriphubUsage.statusFromError(new Error("offline"), now + 1_000, ok)
+      expect(failed.state).toBe("unknown")
+      expect(failed.at).toBe("2026-12-14T03:00:01.000Z")
+      expect(failed.lastSuccessAt).toBe("2026-12-14T03:00:00.000Z")
+      expect(GriphubUsage.statusFromError(new Cause.TimeoutError(), now + 2_000, ok).state).toBe("timeout")
     }),
   )
 })

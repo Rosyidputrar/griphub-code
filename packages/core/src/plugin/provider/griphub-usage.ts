@@ -1,7 +1,8 @@
 export * as GriphubUsage from "./griphub-usage.js"
 
 import path from "path"
-import { Effect, FileSystem, Option, Schema, Semaphore } from "effect"
+import { Cause, Effect, FileSystem, Option, Schema, Semaphore } from "effect"
+import { HttpClientError } from "effect/http"
 import { GriphubBudget } from "./griphub-budget.js"
 
 /** The account usage the portal reports, reduced to what the local snapshot carries. */
@@ -19,10 +20,144 @@ export type Reading = {
 
 /**
  * Refuse a request only on a portal reading; a restored or failed read must fail open. `required` is the floor of the
- * requested model, so a balance below the shared minimum but above the model floor still proceeds.
+ * requested model, so a balance below the shared minimum but above the model floor still proceeds. `reserved` is the
+ * floor already promised to other in-flight steps, which is deducted before the comparison.
  */
-export const blocks = (reading: Reading, required?: number) =>
-  reading.live && !GriphubBudget.allows(reading.balance, required)
+export const blocks = (reading: Reading, required?: number, reserved = 0) => {
+  if (!reading.live) return false
+  const available =
+    typeof reading.balance === "number" && Number.isFinite(reading.balance)
+      ? reading.balance - reserved
+      : reading.balance
+  return !GriphubBudget.allows(available, required)
+}
+
+/** One started step's promise to pay at least the model floor; the request still pays whatever the tokens cost. */
+export type Reservation = {
+  readonly stepID: string
+  readonly sessionID: string
+  readonly model: string
+  readonly floorCredits: number
+  readonly keyHash?: string
+}
+
+/** The sum of the floors reserved by other steps; `excludeSessionID` skips the caller's own reservation. */
+export function reservationTotal(
+  reservations: ReadonlyMap<string, Reservation> | ReadonlyArray<Reservation>,
+  excludeSessionID?: string,
+) {
+  const entries = Array.isArray(reservations)
+    ? reservations
+    : Array.from((reservations as ReadonlyMap<string, Reservation>).values())
+  return entries.reduce(
+    (sum, reservation) => (reservation.sessionID === excludeSessionID ? sum : sum + reservation.floorCredits),
+    0,
+  )
+}
+
+/** The balance a request may still spend after other sessions' floors; unknown balances fail open as `null`. */
+export function availableAfterReservations(
+  balance: number | null | undefined,
+  reservations: ReadonlyMap<string, Reservation> | ReadonlyArray<Reservation>,
+  excludeSessionID?: string,
+) {
+  if (typeof balance !== "number" || !Number.isFinite(balance)) return null
+  return balance - reservationTotal(reservations, excludeSessionID)
+}
+
+/**
+ * Reservation state carried by the plugin. Only the floor is reserved: a long output can cost more than the gate saw,
+ * so this narrows the parallel overspend window rather than guaranteeing a full invoice.
+ */
+export function reservationBook() {
+  const entries = new Map<string, Reservation>()
+  return {
+    start(reservation: Reservation) {
+      entries.set(reservation.sessionID, reservation)
+    },
+    /** Release only the step that owns the session's reservation; a newer step keeps its own. */
+    end(sessionID: string, stepID: string) {
+      if (entries.get(sessionID)?.stepID === stepID) entries.delete(sessionID)
+    },
+    forget(sessionID: string) {
+      entries.delete(sessionID)
+    },
+    clear() {
+      entries.clear()
+    },
+    total(excludeSessionID?: string) {
+      return reservationTotal(entries, excludeSessionID)
+    },
+    available(balance: number | null | undefined, excludeSessionID?: string) {
+      return availableAfterReservations(balance, entries, excludeSessionID)
+    },
+    get size() {
+      return entries.size
+    },
+  }
+}
+
+export type ReservationBook = ReturnType<typeof reservationBook>
+
+/** Portal error categories the TUI can distinguish without reading an API body. */
+export type StatusState = "ok" | "auth" | "network" | "cloudflare" | "timeout" | "unknown"
+
+/**
+ * The last portal outcome, reduced to a category and times. It never carries a response body, status text or key.
+ */
+export type Status = {
+  readonly state: StatusState
+  readonly at: string
+  /** The last successful portal read, kept across later failures so the UI can say "last worked X ago". */
+  readonly lastSuccessAt?: string
+  readonly retryAfterMs?: number
+}
+
+/** The status a successful portal call leaves. */
+export const statusOk = (now: number): Status => ({
+  state: "ok",
+  at: new Date(now).toISOString(),
+  lastSuccessAt: new Date(now).toISOString(),
+})
+
+/** Maps an HTTP status to a category without retaining the response body. */
+export function classifyStatus(status: number): StatusState {
+  if (status === 401) return "auth"
+  if (status === 403) return "cloudflare"
+  if (status === 429 || (status >= 500 && status <= 599)) return "network"
+  return "unknown"
+}
+
+/** Retry-After is either seconds or an HTTP date; an unusable value stays unknown rather than guessed. */
+export function retryAfterMillis(value: string | null | undefined, now: number) {
+  if (!value?.trim()) return undefined
+  const seconds = Number(value)
+  if (Number.isFinite(seconds)) return seconds >= 0 ? Math.round(seconds * 1000) : undefined
+  const date = Date.parse(value)
+  return Number.isFinite(date) ? Math.max(0, date - now) : undefined
+}
+
+/** The status an error leaves, keeping the previous success time and a portal Retry-After when it gave one. */
+export function statusFromError(error: unknown, now: number, previous?: Status): Status {
+  const lastSuccessAt = previous?.lastSuccessAt ?? (previous?.state === "ok" ? previous.at : undefined)
+  const keep = (status: Omit<Status, "lastSuccessAt">): Status =>
+    lastSuccessAt === undefined ? status : { ...status, lastSuccessAt }
+  if (Cause.isTimeoutError(error)) return keep({ state: "timeout", at: new Date(now).toISOString() })
+  if (!HttpClientError.isHttpClientError(error))
+    return keep({ state: "unknown", at: new Date(now).toISOString() })
+  if (error.reason._tag !== "StatusCodeError")
+    return keep({
+      state: error.reason._tag === "TransportError" ? "network" : "unknown",
+      at: new Date(now).toISOString(),
+    })
+  const state = classifyStatus(error.reason.response.status)
+  const retryAfterMs = state === "network" ? retryAfterMillis(error.reason.response.headers["retry-after"], now) : undefined
+  return keep({
+    state,
+    at: new Date(now).toISOString(),
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+  })
+}
 
 /** A live balance keeps gating this long after its portal read, even while refreshes fail. */
 export const LIVE_MAX_AGE_MS = 5 * 60_000
@@ -204,6 +339,12 @@ export type Snapshot = {
   readonly models: readonly Model[]
   /** Live request history and per-session totals; absent in files written before this field existed. */
   readonly billing?: Billing
+  /** The last portal outcome; absent in files written before this field existed. */
+  readonly status?: Status
+  /** Credits promised to in-flight steps at write time; absent when nothing was reserved. */
+  readonly reserved?: number
+  /** The balance left after `reserved`; absent when the balance is unknown. */
+  readonly available?: number
 }
 
 const FILE = "usage.json"
@@ -259,6 +400,9 @@ export const snapshot = (input: {
   readonly usage: Usage
   readonly models: readonly CatalogModel[]
   readonly billing?: Billing
+  readonly status?: Status
+  /** Credits promised to in-flight steps; omit when nothing is reserved so the old shape stays unchanged. */
+  readonly reserved?: number
 }): Snapshot => ({
   updatedAt: new Date(input.now).toISOString(),
   keyHash: input.keyHash,
@@ -275,6 +419,16 @@ export const snapshot = (input: {
   })),
   // Keep the key absent in the object when there is no billing state, so an older snapshot shape stays unchanged.
   ...(input.billing ? { billing: billingFields(input.billing) } : {}),
+  ...(input.status ? { status: input.status } : {}),
+  // Reservation fields are optional so a file written before they existed stays valid and byte-compatible.
+  ...(input.reserved === undefined
+    ? {}
+    : {
+        reserved: input.reserved,
+        ...(typeof input.usage.balance === "number" && Number.isFinite(input.usage.balance)
+          ? { available: input.usage.balance - input.reserved }
+          : {}),
+      }),
 })
 
 /** The only request fields the snapshot may carry; a raw portal row can never leak `keyName` or extra fields. */
