@@ -391,7 +391,7 @@ async function leaveAndReturn(app: App) {
   await app.waitForFrame((frame) => !frame.includes("Looked at it"))
   await app.mockInput.typeText("/sessions")
   app.mockInput.pressEnter()
-  await app.waitForFrame((frame) => frame.includes("Sessions") && frame.includes("Media refs"))
+  await app.waitForFrame((frame) => frame.includes("Sesi") && frame.includes("Media refs"))
   app.mockInput.pressEnter()
   await waitForHighlightedFrame(app, (frame) => frame.includes("Looked at it"))
 }

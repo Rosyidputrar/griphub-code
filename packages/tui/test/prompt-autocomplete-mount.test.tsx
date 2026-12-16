@@ -38,18 +38,18 @@ async function mount() {
 
 test("the hidden autocomplete popup mounts no option rows", async () => {
   await using setup = await mount()
-  expect(setup.mounted("Switch theme")).toBe(0)
+  expect(setup.mounted("Ganti tema")).toBe(0)
 
   await setup.mockInput.typeText("/theme")
-  await setup.waitForFrame((frame) => frame.includes("Switch theme"))
-  expect(setup.mounted("Switch theme")).toBe(1)
+  await setup.waitForFrame((frame) => frame.includes("Ganti tema"))
+  expect(setup.mounted("Ganti tema")).toBe(1)
 
   setup.mockInput.pressEscape()
-  await setup.waitForFrame((frame) => !frame.includes("Switch theme"))
-  expect(setup.mounted("Switch theme")).toBe(0)
+  await setup.waitForFrame((frame) => !frame.includes("Ganti tema"))
+  expect(setup.mounted("Ganti tema")).toBe(0)
 
   setup.mockInput.pressBackspace()
-  await setup.waitForFrame((frame) => frame.includes("Switch theme"))
+  await setup.waitForFrame((frame) => frame.includes("Ganti tema"))
   setup.mockInput.pressEnter()
   await setup.waitForFrame((frame) => frame.includes("Tema"))
 })
@@ -59,14 +59,14 @@ test("slash autocomplete lists a command once and shows the alias the search nam
 
   await setup.mockInput.typeText("/")
   await setup.waitForFrame((frame) => frame.includes("/agents"))
-  expect(setup.mounted("Switch session")).toBe(1)
-  expect(setup.mounted("Exit the app")).toBe(1)
+  expect(setup.mounted("Ganti sesi")).toBe(1)
+  expect(setup.mounted("Keluar dari aplikasi")).toBe(1)
 
   await setup.mockInput.typeText("resu")
-  await setup.waitForFrame((frame) => frame.includes("/resume") && frame.includes("Switch session"))
-  expect(setup.mounted("Switch session")).toBe(1)
+  await setup.waitForFrame((frame) => frame.includes("/resume") && frame.includes("Ganti sesi"))
+  expect(setup.mounted("Ganti sesi")).toBe(1)
   expect(setup.captureCharFrame()).not.toContain("/sessions")
 
   setup.mockInput.pressEnter()
-  await setup.waitForFrame((frame) => frame.includes("Sessions"))
+  await setup.waitForFrame((frame) => frame.includes("Sesi"))
 })

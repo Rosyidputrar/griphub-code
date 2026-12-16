@@ -130,6 +130,7 @@ import { useSessionTabs, type ScrollAnchor } from "../../context/session-tabs"
 import { createSingleFlight } from "../../util/single-flight"
 import { createDelayedPresence } from "../../util/delayed-presence"
 import { SessionLocationMissing } from "./location-missing"
+import { GriphubBalanceNotice, isGriphubBalanceError } from "./griphub-balance-notice"
 import { isRecord } from "../../util/record"
 import { parseTodos } from "../../util/todo"
 import { createHistoryPrepend } from "./history"
@@ -2270,6 +2271,9 @@ function AssistantFooter(props: { message: SessionMessageAssistant }) {
   const tokensPerSecond = createMemo(() => SessionTurn.tokensPerSecond(messages(), props.message, turn()))
   const interrupted = createMemo(() => props.message.error?.message === "Step interrupted")
   const freeLimit = createMemo(() => props.message.error?.type === "provider.free-limit")
+  const griphubBalance = createMemo(() =>
+    isGriphubBalanceError(props.message.error, props.message.model.providerID),
+  )
   const limitNotice = useLimitNotice(() => props.message)
   return (
     <>
@@ -2281,6 +2285,9 @@ function AssistantFooter(props: { message: SessionMessageAssistant }) {
             </box>
           }
         >
+          <Match when={griphubBalance()}>
+            <GriphubBalanceNotice message={props.message} />
+          </Match>
           <Match when={freeLimit()}>
             <FreeLimitNotice message={props.message} />
           </Match>
@@ -2796,10 +2803,12 @@ function FreeLimitNotice(props: { message: Pick<SessionMessageAssistant, "error"
   )
   return (
     <box paddingLeft={3} flexDirection="column">
-      <text fg={theme.text.muted}>You've used today's free messages.{reset() ? ` They reset at ${reset()}.` : ""}</text>
       <text fg={theme.text.muted}>
-        Upgrade to OpenCode Go → <span style={{ fg: theme.text.base }}>/connect</span> · Switch model →{" "}
-        <span style={{ fg: theme.text.base }}>/models</span>
+        Batas pesan gratis hari ini tercapai.{reset() ? ` Reset pukul ${reset()}.` : ""}
+      </text>
+      <text fg={theme.text.muted}>
+        Ganti model → <span style={{ fg: theme.text.base }}>/models</span> · Cek saldo →{" "}
+        <span style={{ fg: theme.text.base }}>/usage</span>
       </text>
     </box>
   )
@@ -2823,8 +2832,8 @@ function AssistantRetry(props: { retry: SessionMessageAssistant["retry"] }) {
       {(retry) => (
         <box paddingLeft={3}>
           <text fg={theme.text.feedback.warning.base}>
-            ⚠ {seconds() > 0 ? `Retrying in ${seconds()}s` : "Retry due"} · attempt {retry().attempt} ·{" "}
-            {retry().error.message}
+            ⚠ {seconds() > 0 ? `Mencoba lagi dalam ${seconds()} dtk` : "Coba lagi"} · percobaan{" "}
+            {retry().attempt} · {retry().error.message}
           </text>
         </box>
       )}

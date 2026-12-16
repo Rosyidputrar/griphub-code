@@ -783,8 +783,8 @@ function App() {
     [
       {
         name: COMMAND_PALETTE_COMMAND,
-        title: "Show command palette",
-        category: "System",
+        title: "Tampilkan palet perintah",
+        category: "Sistem",
         palette: undefined,
         run: () => {
           dialog.replace(() => <CommandPaletteDialog />)
@@ -792,8 +792,8 @@ function App() {
       },
       {
         name: "session.list",
-        title: "Switch session",
-        category: "Session",
+        title: "Ganti sesi",
+        category: "Sesi",
         suggested: data.session.list().length > 0,
         slash: { name: "sessions", aliases: ["resume", "continue"] },
         run: () => {
@@ -802,9 +802,9 @@ function App() {
       },
       {
         name: "session.new",
-        title: "New session",
+        title: "Sesi baru",
         suggested: route.data.type === "session",
-        category: "Session",
+        category: "Sesi",
         slash: { name: "new" },
         run: () => {
           const model = local.model.current()
@@ -829,8 +829,8 @@ function App() {
       },
       {
         name: "session.clear",
-        title: "Clear session",
-        category: "Session",
+        title: "Bersihkan sesi",
+        category: "Sesi",
         slash: { name: "clear" },
         run: () => {
           const model = local.model.current()
@@ -856,8 +856,8 @@ function App() {
       },
       {
         name: "open.menu",
-        title: "Open session or project",
-        category: "Session",
+        title: "Buka sesi atau proyek",
+        category: "Sesi",
         slash: { name: "open", aliases: ["projects", "project"] },
         run: () => {
           if (dialog.key === DialogOpenKey) return
@@ -869,71 +869,71 @@ function App() {
       },
       ...Array.from({ length: 9 }, (_, i) => ({
         name: `session.quick_switch.${i + 1}`,
-        title: `Switch to session in quick slot ${i + 1}`,
-        category: "Session",
+        title: `Pindah ke sesi di slot cepat ${i + 1}`,
+        category: "Sesi",
         palette: undefined,
         enabled: () => !sessionTabs.enabled(),
         run: () => local.session.quickSwitch(i + 1),
       })),
       {
         name: "session.tab.next",
-        title: "Next tab",
-        category: "Session",
+        title: "Tab berikutnya",
+        category: "Sesi",
         palette: undefined,
         enabled: sessionTabs.enabled,
         run: () => sessionTabs.cycle(1),
       },
       {
         name: "session.tab.previous",
-        title: "Previous tab",
-        category: "Session",
+        title: "Tab sebelumnya",
+        category: "Sesi",
         palette: undefined,
         enabled: sessionTabs.enabled,
         run: () => sessionTabs.cycle(-1),
       },
       {
         name: "session.tab.next_unread",
-        title: "Next unread tab",
-        category: "Session",
+        title: "Tab belum dibaca berikutnya",
+        category: "Sesi",
         palette: undefined,
         enabled: sessionTabs.enabled,
         run: () => sessionTabs.cycleUnread(1),
       },
       {
         name: "session.tab.previous_unread",
-        title: "Previous unread tab",
-        category: "Session",
+        title: "Tab belum dibaca sebelumnya",
+        category: "Sesi",
         palette: undefined,
         enabled: sessionTabs.enabled,
         run: () => sessionTabs.cycleUnread(-1),
       },
       {
         name: "session.tab.close",
-        title: "Close tab",
-        category: "Session",
+        title: "Tutup tab",
+        category: "Sesi",
         enabled: sessionTabs.enabled,
         run: () => sessionTabs.close(),
       },
       {
         name: "session.tab.reopen",
-        title: "Reopen closed tab",
-        category: "Session",
+        title: "Buka kembali tab yang ditutup",
+        category: "Sesi",
         enabled: sessionTabs.enabled,
         run: () => sessionTabs.reopen(),
       },
       ...Array.from({ length: 10 }, (_, i) => ({
         name: `session.tab.select.${i + 1}`,
-        title: `Switch to tab ${i + 1}`,
-        category: "Session",
+        title: `Pindah ke tab ${i + 1}`,
+        category: "Sesi",
         palette: undefined,
         enabled: sessionTabs.enabled,
         run: () => sessionTabs.selectIndex(i),
       })),
       {
         name: "model.list",
-        title: "Switch model",
+        title: "Ganti model",
         suggested: true,
-        category: "Agent",
+        category: "Agen",
         slash: { name: "models" },
         run: () => {
           dialog.replace(() => <DialogModel />)
@@ -941,8 +941,8 @@ function App() {
       },
       {
         name: "model.cycle_recent",
-        title: "Model cycle",
-        category: "Agent",
+        title: "Siklus model",
+        category: "Agen",
         palette: undefined,
         run: () => {
           local.model.cycle(1)
@@ -950,8 +950,8 @@ function App() {
       },
       {
         name: "model.cycle_recent_reverse",
-        title: "Model cycle reverse",
-        category: "Agent",
+        title: "Siklus model mundur",
+        category: "Agen",
         palette: undefined,
         run: () => {
           local.model.cycle(-1)
@@ -959,8 +959,8 @@ function App() {
       },
       {
         name: "model.cycle_favorite",
-        title: "Favorite cycle",
-        category: "Agent",
+        title: "Siklus favorit",
+        category: "Agen",
         palette: undefined,
         run: () => {
           local.model.cycleFavorite(1)
@@ -968,8 +968,8 @@ function App() {
       },
       {
         name: "model.cycle_favorite_reverse",
-        title: "Favorite cycle reverse",
-        category: "Agent",
+        title: "Siklus favorit mundur",
+        category: "Agen",
         palette: undefined,
         run: () => {
           local.model.cycleFavorite(-1)
@@ -977,8 +977,8 @@ function App() {
       },
       {
         name: "agent.list",
-        title: "Switch agent",
-        category: "Agent",
+        title: "Ganti agen",
+        category: "Agen",
         slash: { name: "agents" },
         run: () => {
           dialog.replace(() => <DialogAgent />)
@@ -986,8 +986,8 @@ function App() {
       },
       {
         name: "usage.show",
-        title: "View usage",
-        category: "Agent",
+        title: "Lihat saldo & pemakaian",
+        category: "Agen",
         slash: { name: "usage" },
         run: () => {
           dialog.replace(() => <DialogUsage />)
@@ -995,8 +995,8 @@ function App() {
       },
       {
         name: "mcp.list",
-        title: "MCP servers",
-        category: "Agent",
+        title: "Server MCP",
+        category: "Agen",
         slash: { name: "mcps" },
         run: () => {
           dialog.replace(() => <DialogMcp />)
@@ -1004,8 +1004,8 @@ function App() {
       },
       {
         name: "agent.cycle",
-        title: "Agent cycle",
-        category: "Agent",
+        title: "Siklus agen",
+        category: "Agen",
         palette: undefined,
         run: () => {
           local.agent.move(1)
@@ -1013,23 +1013,23 @@ function App() {
       },
       {
         name: "variant.cycle",
-        title: "Variant cycle",
-        category: "Agent",
+        title: "Siklus varian",
+        category: "Agen",
         run: () => {
           local.model.variant.cycle()
         },
       },
       {
         name: "variant.list",
-        title: "Switch model variant",
-        category: "Agent",
+        title: "Ganti varian model",
+        category: "Agen",
         palette: local.model.variant.list().length === 0 ? undefined : (true as const),
         slash: { name: "variants", aliases: ["thinking", "effort"] },
         run: () => {
           if (local.model.variant.list().length === 0) {
             return toast.show({
-              title: "No variants available",
-              message: "The current model does not support any variants.",
+              title: "Tidak ada varian",
+              message: "Model saat ini tidak mendukung varian.",
               variant: "info",
             })
           }
@@ -1038,8 +1038,8 @@ function App() {
       },
       {
         name: "agent.cycle.reverse",
-        title: "Agent cycle reverse",
-        category: "Agent",
+        title: "Siklus agen mundur",
+        category: "Agen",
         palette: undefined,
         run: () => {
           local.agent.move(-1)
@@ -1047,7 +1047,7 @@ function App() {
       },
       {
         name: "provider.connect",
-        title: "Connect an integration",
+        title: "Hubungkan integrasi",
         suggested: !connected(),
         slash: { name: "connect", aliases: ["login", "auth"] },
         run: () => {
@@ -1055,63 +1055,63 @@ function App() {
             <DialogIntegration onConnected={(integrationID) => openAfterSignIn(local, dialog, integrationID)} />
           ))
         },
-        category: "Integration",
+        category: "Integrasi",
       },
       ...(app.highlights?.length
         ? [
             {
               name: "opencode.highlights",
-              title: "Show release highlights",
+              title: "Lihat sorotan rilis",
               slash: { name: "highlights" },
               run: () => dialog.replace(() => <DialogHighlights version={app.version} items={app.highlights ?? []} />),
-              category: "System",
+              category: "Sistem",
             },
           ]
         : []),
       {
         name: "opencode.settings",
-        title: "Open settings",
+        title: "Buka pengaturan",
         suggested: true,
         slash: { name: "settings" },
         run: () => {
           dialog.replace(() => <DialogConfig />)
         },
-        category: "System",
+        category: "Sistem",
       },
       {
         name: "opencode.status",
-        title: "View status",
+        title: "Lihat status",
         slash: { name: "status" },
         run: () => {
           dialog.replace(() => <DialogStatus />)
         },
-        category: "System",
+        category: "Sistem",
       },
       ...(updater.open
         ? [
             {
               name: "opencode.update",
-              title: "Update GripHub",
+              title: "Perbarui GripHub",
               slash: { name: "update" },
               run: () => updater.open?.("manual"),
-              category: "System",
+              category: "Sistem",
             },
           ]
         : []),
       {
         name: "server.pair",
-        title: "Pair device",
+        title: "Pasangkan perangkat",
         slash: { name: "pair", aliases: ["web"] },
         run: () => {
           dialog.replace(() => <DialogPair />)
         },
-        category: "System",
+        category: "Sistem",
       },
       ...(client.restart
         ? [
             {
               name: "service.restart",
-              title: "Restart service",
+              title: "Mulai ulang layanan",
               slash: { name: "restart" },
               run: async () => {
                 const restart = client.restart
@@ -1124,13 +1124,13 @@ function App() {
                   .then(() => toast.show({ variant: "success", message: "Service restarted" }))
                   .catch(toast.error)
               },
-              category: "System",
+              category: "Sistem",
             },
           ]
         : []),
       {
         name: "location.reload",
-        title: "Reload configuration",
+        title: "Muat ulang konfigurasi",
         slash: { name: "reload" },
         run: async () => {
           dialog.clear()
@@ -1142,77 +1142,77 @@ function App() {
             })
             .catch(toast.error)
         },
-        category: "System",
+        category: "Sistem",
       },
       {
         name: "opencode.debug",
-        title: "View debug info",
+        title: "Lihat info debug",
         slash: { name: "debug" },
         run: () => {
           dialog.replace(() => <DialogDebug />)
         },
-        category: "System",
+        category: "Sistem",
       },
       {
         name: "theme.switch",
-        title: "Switch theme",
+        title: "Ganti tema",
         slash: { name: "themes" },
         run: () => {
           dialog.replace(() => <DialogThemeList />)
         },
-        category: "System",
+        category: "Sistem",
       },
       {
         name: "theme.switch_mode",
-        title: mode() === "dark" ? "Switch to light mode" : "Switch to dark mode",
+        title: mode() === "dark" ? "Beralih ke mode terang" : "Beralih ke mode gelap",
         palette: undefined,
         enabled: () => supports(mode() === "dark" ? "light" : "dark"),
         run: () => {
           setMode(mode() === "dark" ? "light" : "dark")
           dialog.clear()
         },
-        category: "System",
+        category: "Sistem",
       },
       {
         name: "theme.mode.lock",
-        title: locked() ? "Unlock theme mode" : "Lock theme mode",
+        title: locked() ? "Buka kunci mode tema" : "Kunci mode tema",
         palette: undefined,
         run: () => {
           if (locked()) unlock()
           else lock()
           dialog.clear()
         },
-        category: "System",
+        category: "Sistem",
       },
       {
         name: "help.show",
-        title: "Help",
+        title: "Bantuan",
         slash: { name: "help" },
         run: () => {
           dialog.replace(() => <DialogHelp />)
         },
-        category: "System",
+        category: "Sistem",
       },
       {
         name: "docs.open",
-        title: "Open docs",
+        title: "Buka dokumentasi",
         run: () => {
           openUrl("https://github.com/Rosyidputrar/griphub-code#readme").catch(() => {})
           dialog.clear()
         },
-        category: "System",
+        category: "Sistem",
       },
       {
         name: "app.exit",
-        title: "Exit the app",
+        title: "Keluar dari aplikasi",
         slash: { name: "exit", aliases: ["quit", "q"] },
         run: () => exit(),
-        category: "System",
+        category: "Sistem",
       },
       {
         name: "app.debug",
-        title: "Toggle debug panel",
-        category: "System",
+        title: "Alihkan panel debug",
+        category: "Sistem",
         palette: undefined,
         run: () => {
           renderer.toggleDebugOverlay()
@@ -1221,8 +1221,8 @@ function App() {
       },
       {
         name: "app.console",
-        title: "Toggle console",
-        category: "System",
+        title: "Alihkan konsol",
+        category: "Sistem",
         run: () => {
           renderer.console.toggle()
           dialog.clear()
@@ -1230,8 +1230,8 @@ function App() {
       },
       {
         name: "terminal.suspend",
-        title: "Suspend terminal",
-        category: "System",
+        title: "Tangguhkan terminal",
+        category: "Sistem",
         palette: undefined,
         enabled: process.platform !== "win32",
         run: async () => {
@@ -1242,8 +1242,8 @@ function App() {
       },
       {
         name: "terminal.title.toggle",
-        title: terminalTitleEnabled() ? "Disable terminal title" : "Enable terminal title",
-        category: "System",
+        title: terminalTitleEnabled() ? "Nonaktifkan judul terminal" : "Aktifkan judul terminal",
+        category: "Sistem",
         palette: undefined,
         run: () => {
           const next = !terminalTitleEnabled()
@@ -1258,8 +1258,8 @@ function App() {
       },
       {
         name: "app.toggle.animations",
-        title: (config.data.animations ?? true) ? "Disable animations" : "Enable animations",
-        category: "System",
+        title: (config.data.animations ?? true) ? "Nonaktifkan animasi" : "Aktifkan animasi",
+        category: "Sistem",
         palette: undefined,
         run: () => {
           void config
@@ -1272,8 +1272,8 @@ function App() {
       },
       {
         name: "app.toggle.file_context",
-        title: (config.data.prompt?.editor ?? true) ? "Disable file context" : "Enable file context",
-        category: "System",
+        title: (config.data.prompt?.editor ?? true) ? "Nonaktifkan konteks file" : "Aktifkan konteks file",
+        category: "Sistem",
         palette: undefined,
         run: () => {
           void config
@@ -1286,8 +1286,8 @@ function App() {
       },
       {
         name: "app.toggle.diffwrap",
-        title: (config.data.diffs?.wrap ?? "word") === "word" ? "Disable diff wrapping" : "Enable diff wrapping",
-        category: "System",
+        title: (config.data.diffs?.wrap ?? "word") === "word" ? "Nonaktifkan bungkus diff" : "Aktifkan bungkus diff",
+        category: "Sistem",
         palette: undefined,
         run: () => {
           void config
@@ -1303,8 +1303,8 @@ function App() {
       },
       {
         name: "app.toggle.paste_summary",
-        title: pasteSummaryEnabled() ? "Disable paste summary" : "Enable paste summary",
-        category: "System",
+        title: pasteSummaryEnabled() ? "Nonaktifkan ringkasan tempel" : "Aktifkan ringkasan tempel",
+        category: "Sistem",
         palette: undefined,
         run: () => {
           void config

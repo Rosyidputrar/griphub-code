@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { EmbeddedTerminalRenderable } from "@opentui/core"
+import { EmbeddedTerminalRenderable, InputRenderable } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
 import { Effect, FileSystem } from "effect"
 import { Global } from "@opencode/util/global"
@@ -1479,15 +1479,86 @@ test("configured app binding opens settings", async () => {
   expect(settings).toContain("Animasi")
 })
 
+test("a free-limit refusal stays on GripHub and offers no OpenCode upsell", async () => {
+  await using state = await tmpdir()
+  const session = {
+    id: "ses_free_limit",
+    title: "Free limit",
+    projectID: "project",
+    location: { directory },
+    agent: "build",
+    model: { providerID: "fixture", id: "model" },
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    time: { created: 1, updated: 2 },
+  }
+  await using setup = await createAppFixture({
+    width: 80,
+    state: state.path,
+    config: { animations: false, tabs: { mode: "off" } },
+    args: { sessionID: session.id },
+    fetch: (url) => {
+      if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
+      if (url.pathname === `/api/session/${session.id}/message`)
+        return json({
+          data: [
+            {
+              id: "msg_free_limit",
+              type: "assistant",
+              agent: session.agent,
+              model: session.model,
+              content: [],
+              error: { type: "provider.free-limit", message: "Free usage limit reached." },
+              time: { created: 1, completed: 2 },
+            },
+          ],
+          cursor: {},
+        })
+      if (
+        url.pathname === `/api/session/${session.id}/inbox` ||
+        url.pathname === `/api/session/${session.id}/permission`
+      )
+        return json({ data: [] })
+      return undefined
+    },
+  })
+  const output = await setup.waitForFrame((frame) => frame.includes("Batas pesan gratis hari ini tercapai"))
+  expect(output).toContain("Ganti model")
+  expect(output).toContain("/usage")
+  expect(output).not.toContain("OpenCode Go")
+})
+
+test("the command palette finds Indonesian navigation keywords", async () => {
+  await using setup = await createAppFixture()
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("command"))
+
+  for (const [query, title] of [
+    ["model", "Ganti model"],
+    ["saldo", "Lihat saldo & pemakaian"],
+    ["keluar", "Keluar dari aplikasi"],
+    ["bantuan", "Bantuan"],
+  ] as const) {
+    setup.mockInput.pressKey("p", { ctrl: true })
+    await setup.waitForFrame((frame) => frame.includes("Perintah"))
+    await setup.waitFor(() => setup.renderer.currentFocusedEditor instanceof InputRenderable)
+    await setup.mockInput.typeText(query)
+    const output = await setup.waitForFrame((frame) => frame.includes(title))
+    expect(output).toContain(title)
+    setup.mockInput.pressEscape()
+    await setup.waitForFrame((frame) => !frame.includes("Perintah"))
+  }
+})
+
 test("ctrl+c dismisses autocomplete and shell mode before exiting", async () => {
   await using setup = await createAppFixture()
   await setup.ready
   await setup.waitForFrame((frame) => frame.includes("command"))
   await setup.mockInput.typeText("/theme")
-  await setup.waitForFrame((frame) => frame.includes("Switch theme"))
+  await setup.waitForFrame((frame) => frame.includes("Ganti tema"))
 
   setup.mockInput.pressKey("c", { ctrl: true })
-  await setup.waitForFrame((frame) => !frame.includes("Switch theme"))
+  await setup.waitForFrame((frame) => !frame.includes("Ganti tema"))
   expect(setup.renderer.isDestroyed).toBe(false)
 
   await setup.mockInput.typeText("!")
@@ -2190,12 +2261,12 @@ test.each([100])(
       },
     })
     await setup.ready
-    await setup.waitForFrame((frame) => frame.includes("Retrying in 1s"))
-    expect(setup.captureCharFrame()).toContain("attempt 2")
+    await setup.waitForFrame((frame) => frame.includes("Mencoba lagi dalam 1 dtk"))
+    expect(setup.captureCharFrame()).toContain("percobaan 2")
     expect(setup.captureCharFrame()).toContain("Provider unavailable")
     expect(setup.captureCharFrame()).not.toContain("✗")
-    await setup.waitForFrame((frame) => frame.includes("Retry due"), { maxPasses: 200 })
-    expect(setup.captureCharFrame()).not.toContain("in 0s")
+    await setup.waitForFrame((frame) => frame.includes("Coba lagi"), { maxPasses: 200 })
+    expect(setup.captureCharFrame()).not.toContain("dalam 0 dtk")
 
     setup.events.emit({
       id: "evt_countdown_rescheduled",
@@ -2204,7 +2275,7 @@ test.each([100])(
       durable: { aggregateID: session.id, seq: 1, version: 1 },
       data: { sessionID: session.id, assistantMessageID: "msg_countdown", attempt: 3, at: Date.now() + 10_500, error },
     })
-    await setup.waitForFrame((frame) => frame.includes("Retrying in 11s") && frame.includes("attempt 3"))
+    await setup.waitForFrame((frame) => frame.includes("Mencoba lagi dalam 11 dtk") && frame.includes("percobaan 3"))
     setup.events.emit({
       id: "evt_countdown_started",
       created: 3,
@@ -2212,7 +2283,7 @@ test.each([100])(
       durable: { aggregateID: session.id, seq: 2, version: 1 },
       data: { sessionID: session.id, assistantMessageID: "msg_countdown", agent: "build", model, started: 3 },
     })
-    await setup.waitForFrame((frame) => !frame.includes("Retrying") && !frame.includes("Retry due"))
+    await setup.waitForFrame((frame) => !frame.includes("Mencoba lagi") && !frame.includes("Coba lagi"))
 
     setup.events.emit({
       id: "evt_countdown_expired",
@@ -2221,7 +2292,7 @@ test.each([100])(
       durable: { aggregateID: session.id, seq: 3, version: 1 },
       data: { sessionID: session.id, assistantMessageID: "msg_countdown", attempt: 4, at: Date.now() - 1_000, error },
     })
-    await setup.waitForFrame((frame) => frame.includes("Retry due") && frame.includes("attempt 4"))
+    await setup.waitForFrame((frame) => frame.includes("Coba lagi") && frame.includes("percobaan 4"))
     expect(setup.captureCharFrame()).not.toContain("in -")
     setup.events.emit({
       id: "evt_countdown_interrupted",
@@ -2230,7 +2301,7 @@ test.each([100])(
       durable: { aggregateID: session.id, seq: 4, version: 1 },
       data: { sessionID: session.id, reason: "shutdown" },
     })
-    await setup.waitForFrame((frame) => !frame.includes("Retrying") && !frame.includes("Retry due"))
+    await setup.waitForFrame((frame) => !frame.includes("Mencoba lagi") && !frame.includes("Coba lagi"))
   },
   15_000,
 )

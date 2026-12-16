@@ -132,14 +132,14 @@ export function DialogSessionList() {
   const searchState = createMemo(() => {
     const query = filter().trim()
     if (query !== search().trim() || searchResults.loading)
-      return { message: query ? "Searching sessions…" : "Loading sessions…", error: false }
+      return { message: query ? "Mencari sesi…" : "Memuat sesi…", error: false }
     const result = searchResults()
     if (result?.query === query && result.error)
       return {
-        message: query ? "Could not search sessions. Change the search to try again." : "Could not load sessions.",
+        message: query ? "Tidak bisa mencari sesi. Ubah kata kunci untuk mencoba lagi." : "Tidak bisa memuat sesi.",
         error: true,
       }
-    return { message: query ? "No sessions found" : "No sessions available", error: false }
+    return { message: query ? "Sesi tidak ditemukan" : "Belum ada sesi", error: false }
   })
 
   const quickSwitchHint = createMemo(() => {
@@ -187,7 +187,7 @@ export function DialogSessionList() {
       const attention = sessionTabs.status(session.id).attention
       return {
         title: deleting
-          ? `Press ${shortcuts.get("session.delete")} again to confirm`
+          ? `Tekan ${shortcuts.get("session.delete")} lagi untuk konfirmasi`
           : withTimestampedFallback(session),
         value: session.id,
         category,
@@ -209,30 +209,30 @@ export function DialogSessionList() {
       .filter((session) => visible(session) && !pinnedSet.has(session.id))
       .map((session) => {
         const date = new Date(session.time.updated).toDateString()
-        return option(session, date === today ? "Today" : date)
+        return option(session, date === today ? "Hari ini" : date)
       })
 
-    return [...pinned.map((sessionID) => option(sessionMap.get(sessionID)!, "Pinned")), ...remaining]
+    return [...pinned.map((sessionID) => option(sessionMap.get(sessionID)!, "Disematkan")), ...remaining]
   })
 
   onMount(() => dialog.setSize("large"))
 
   return (
     <DialogSelect
-      title="Sessions"
+      title="Sesi"
       titleView={
         <box flexDirection="row">
           <text fg={theme.text.base} attributes={TextAttributes.BOLD}>
-            Sessions
+            Sesi
           </text>
           <Show when={!allProjects() && currentProjectName()}>
-            <text fg={theme.text.muted}> for {currentProjectName()}</text>
+            <text fg={theme.text.muted}> untuk {currentProjectName()}</text>
           </Show>
         </box>
       }
       searchInTitle
       titlePlaceholder={
-        !allProjects() && currentProjectName() ? `Search sessions in ${currentProjectName()}` : "Search sessions"
+        !allProjects() && currentProjectName() ? `Cari sesi di ${currentProjectName()}` : "Cari sesi"
       }
       options={options()}
       skipFilter={true}
@@ -246,7 +246,7 @@ export function DialogSessionList() {
       bindings={[
         {
           bind: "ctrl+a",
-          title: allProjects() ? "Show current directory sessions" : "Show all project sessions",
+          title: allProjects() ? "Tampilkan sesi direktori ini" : "Tampilkan sesi semua proyek",
           group: "Dialog",
           run: () => {
             void updatePrefs((draft) => {
@@ -279,13 +279,13 @@ export function DialogSessionList() {
       actions={[
         {
           command: "session.pin.toggle",
-          title: "pin/unpin",
+          title: "sematkan/lepas sematan",
           hidden: sessionTabs.enabled(),
           onTrigger: (option) => local.session.togglePin(option.value),
         },
         {
           command: "session.delete",
-          title: "delete",
+          title: "hapus",
           onTrigger: (option: { value: string }) => {
             if (toDelete() !== option.value) {
               setToDelete(option.value)
@@ -303,7 +303,7 @@ export function DialogSessionList() {
               .catch((error) => {
                 setToDelete(undefined)
                 toast.show({
-                  message: `Failed to delete session: ${errorMessage(error)}`,
+                  message: `Gagal menghapus sesi: ${errorMessage(error)}`,
                   variant: "error",
                   duration: 5000,
                 })
@@ -312,7 +312,7 @@ export function DialogSessionList() {
         },
         {
           command: "session.rename",
-          title: "rename",
+          title: "ganti nama",
           onTrigger: (option: { value: string }) => {
             // The row title may be the delete confirmation prompt, so prefill from the session itself.
             const session = sessions().find((session) => session.id === option.value)
@@ -322,7 +322,7 @@ export function DialogSessionList() {
       ]}
       footerHints={[
         ...(newDesigns() ? [] : quickSwitchFooterHints()),
-        { title: allProjects() ? "current directory" : "all projects", label: "ctrl+a", side: "right" },
+        { title: allProjects() ? "direktori ini" : "semua proyek", label: "ctrl+a", side: "right" },
       ]}
     />
   )

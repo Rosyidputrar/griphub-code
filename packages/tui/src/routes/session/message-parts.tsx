@@ -177,7 +177,7 @@ function ReasoningHeader(props: {
     <Switch>
       <Match when={!props.done}>
         <box flexDirection="row">
-          <Spinner color={fg()}>{props.title ? "Thinking: " + props.title : "Thinking"}</Spinner>
+          <Spinner color={fg()}>{props.title ? "Berpikir: " + props.title : "Berpikir"}</Spinner>
         </box>
       </Match>
       <Match when={true}>
@@ -185,7 +185,7 @@ function ReasoningHeader(props: {
           <Show when={props.toggleable}>
             <span>{props.open ? "- " : "+ "}</span>
           </Show>
-          <span>Thought</span>
+          <span>Selesai berpikir</span>
           <Show when={props.title || props.duration}>
             <span>: </span>
           </Show>
