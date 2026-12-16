@@ -37,7 +37,7 @@ Klien terminal (TUI) untuk **[GripHub Router](https://griphubrouter.web.id)** �
 - **Provider GripHub bawaan** — otomatis aktif saat `GRIPHUB_API_KEY` tersedia; tidak perlu edit config provider.
 - **Katalog model live** — daftar model, batas konteks/output, dan harga diambil dari `GET /v1/models` serta portal GripHub.
 - **Harga Rupiah** — 1 kredit = **Rp300**; harga per juta token dan minimum per request ditampilkan apa adanya.
-- **Saldo di Home** — snapshot saldo, tier, dan expiry ditulis plugin ke file lokal dan dibaca TUI.
+- **Saldo di Home** — snapshot saldo dan expiry ditulis plugin ke file lokal dan dibaca TUI.
 - **Header sesi satu baris** — `model · effort · konteks` tanpa mengganggu transcript.
 - **Pengalihan sehat** — sebelum request, model yang ditandai down diganti model sehat berikutnya dalam rantai fallback.
 - **Gate saldo** — request diblokir hanya saat saldo *live* di bawah floor model yang diminta (katalog saat ini berkisar 0,01–0,15 kredit). Saldo hasil restore dan pembacaan gagal tidak mengunci.
@@ -84,7 +84,10 @@ GRIPHUB_INSTALL_DIR="$HOME/bin" sh install.sh
 Perintah `curl`/`irm` di atas mengambil skrip installer dari tag rilis `v0.3.7`, bukan branch, sehingga isinya dapat direproduksi. Tag itu tidak dipindahkan; untuk versi berikutnya ganti angka tag pada URL.
 
 - Tentukan versi arsip saat memasang: `| sh -s -- --version 0.3.7` atau set `GRIPHUB_VERSION=0.3.7`.
+- Tanpa `--version`/`GRIPHUB_VERSION`, installer tetap mengunduh arsip `latest` meskipun skripnya diambil dari URL tag.
 - Installer memverifikasi `SHA256SUMS` sebelum memasang.
+- `GRIPHUB_BASE_URL` wajib `https://`; HTTP hanya diterima untuk `localhost`, `127.0.0.1`, atau `[::1]` (pengembangan lokal).
+- Atestasi provenance diverifikasi bila `GRIPHUB_VERIFY_ATTESTATION=1` dan `gh` 2.49+ tersedia; tanpa `gh` atau dengan `gh` lama, langkah ini dilewati.
 
 ### Windows (PowerShell)
 
@@ -129,7 +132,7 @@ Pertama kali:
 Cek cepat tanpa TUI:
 
 ```sh
-griphub models                 # daftar model GripHub yang tersedia
+griphub models                 # butuh koneksi GripHub; tanpa key menampilkan model bawaan OpenCode
 griphub run "Balas satu kata: PONG" --model griphub/deepseek-v4.1-flash
 ```
 
@@ -264,9 +267,9 @@ Detail: [CREDITS.md](CREDITS.md).
 ## Keamanan
 
 - **Penyimpanan key**: API key GripHub disimpan sebagai teks biasa di database SQLite lokal, bukan di keychain OS. File database memakai mode `0600` di POSIX; di Windows izin mengikuti ACL profil pengguna. Jika mesin dipakai bersama, **rotate** key di dashboard GripHub.
-- **Snapshot saldo**: `usage.json` tidak memuat API key; isinya hanya saldo, tier, expiry, dan health model; mode `0600`; ditulis atomik (`.tmp` + rename).
+- **Snapshot saldo**: `usage.json` tidak memuat API key; isinya hanya saldo, expiry, dan health model; mode `0600`; ditulis atomik (`.tmp` + rename).
 - **Redaksi best-effort**: nilai secret dari EnvSecret dan `GRIPHUB_API_KEY` diusahakan disamarkan dari output tool/shell menjadi `[REDACTED:<NAMA>]`. Ini bukan jaminan: prompt injection, perintah yang membaca environment lewat jalur tak terduga, atau agen yang tidak di-sandbox masih dapat membocorkan nilai. Rotasi key bila ada keraguan.
-- **Installer**: memverifikasi `SHA256SUMS` sebelum memasang; set `GRIPHUB_VERIFY_ATTESTATION=1` untuk juga memverifikasi atestasi provenance dengan `gh` bila `gh` mendukung subcommand `attestation`; bila tidak, langkah ini dilewati dengan peringatan.
+- **Installer**: memverifikasi `SHA256SUMS` sebelum memasang; set `GRIPHUB_VERIFY_ATTESTATION=1` untuk juga memverifikasi atestasi provenance dengan `gh` 2.49+ (subcommand `attestation`). Tanpa `gh` atau dengan `gh` lama, langkah ini dilewati dengan peringatan dan instalasi tetap berjalan.
 - **Pembaruan**: auto-update mati secara default. Feed opt-in (`GRIPHUB_UPDATE_FEED`) hanya menerima paket griphub; tanpa feed, `griphub upgrade` berhenti dan tidak menghubungi situs opencode.
 - **Secret scan**: berjalan di CI untuk membantu mencegah key ter-commit, bukan pengganti rotasi.
 

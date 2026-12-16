@@ -43,12 +43,15 @@ jobs:
       - name: Secret scan (history)
         run: bash script/griphub/secret-scan.sh --history
 
+      - name: Test secret scanner patterns
+        run: bash script/griphub/secret-scan.test.sh
+
       - name: Test GripHub provider budget and chain (core)
         working-directory: packages/core
         run: bun test test/plugin/provider/griphub-budget.test.ts test/plugin/provider/griphub-chain.test.ts
 
       # Required files are listed explicitly. A renamed or missing test fails the job instead of being skipped.
-      - name: Test GripHub provider usage, price, health and plugin id (core)
+      - name: Test GripHub provider usage, price, health, billing, catalog, retry and plugin id (core)
         working-directory: packages/core
         run: |
           files=(
@@ -58,6 +61,9 @@ jobs:
             test/plugin/provider/griphub-price.test.ts
             test/plugin/provider/griphub-health.test.ts
             test/plugin/provider/griphub-plugin-id.test.ts
+            test/plugin/provider/griphub-billing.test.ts
+            test/plugin/provider/griphub-catalog.test.ts
+            test/plugin/provider/griphub-retry.test.ts
             test/env-secret.test.ts
           )
           for file in "${files[@]}"; do
@@ -76,11 +82,15 @@ jobs:
         working-directory: packages/core
         run: bun test test/models.test.ts
 
-      - name: Test GripHub usage, model price, theme and design regression (tui)
+      - name: Test GripHub balance, usage, footer, model price, theme and design regression (tui)
         working-directory: packages/tui
         run: |
           files=(
             test/griphub-usage.test.tsx
+            test/griphub-balance-notice.test.tsx
+            test/component/usage.test.tsx
+            test/mini/footer.view.test.tsx
+            test/usage-limits.test.tsx
             test/model-options-price.test.tsx
             test/design-regression.test.tsx
             test/session-header.test.tsx

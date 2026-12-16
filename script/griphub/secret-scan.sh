@@ -124,16 +124,21 @@ EOF
 # Keep every pattern in one place so working-tree and history scans stay in sync.
 scan_all_patterns() {
   scan=$1
-  # GripHub/OpenAI style API keys. The fake upstream fixture and the historical
-  # documentation example are allowlisted.
-  "$scan" 'sk-[A-Za-z0-9]{20,}' 'api-key' 'sk-123456789012345678901234 sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'
+  # GripHub/OpenAI style API keys, including prefixed forms such as sk-proj-.
+  # The leading \b avoids matching name fragments such as "task-type-...".
+  # The fake upstream fixtures and the historical documentation example are allowlisted.
+  "$scan" '\bsk-[A-Za-z0-9_-]{20,}' 'api-key' 'sk-123456789012345678901234 sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 sk-live-1234567890123456789012345 sk-proj-abcdefghijklmnopqrstuvwxyz1234 sk-live-super-secret-value'
   # GripHub product API keys. Placeholder values from docs/tests are allowlisted.
   "$scan" 'ghr_[A-Za-z0-9]{12,}' 'griphub-key' 'ghr_ABCDEFGHIJKLMNOP'
+  # GripHub personal access tokens.
+  "$scan" '\bgph_[A-Za-z0-9]{20,}' 'griphub-token' ''
   # Anthropic API keys.
   "$scan" 'sk-ant-[A-Za-z0-9-]{20,}' 'anthropic-key' ''
-  # GitHub fine-grained and classic tokens.
+  # GitHub fine-grained, classic, OAuth, server-to-server, and user tokens.
   "$scan" 'github_pat_[A-Za-z0-9_]{20,}' 'github-token' ''
-  "$scan" 'ghp_[A-Za-z0-9]{30,}' 'github-token' ''
+  "$scan" '\bgh[opsu]_[A-Za-z0-9]{20,}' 'github-token' ''
+  # Slack tokens (bot, app-level, user, refresh, etc.).
+  "$scan" '\bxox[baprs]-[A-Za-z0-9-]{10,}' 'slack-token' ''
   # AWS access key IDs. AWS documentation example key is allowlisted.
   "$scan" 'AKIA[0-9A-Z]{16}' 'aws-access-key' 'AKIAIOSFODNN7EXAMPLE'
   # PEM private key headers.

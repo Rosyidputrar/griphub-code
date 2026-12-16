@@ -2,15 +2,15 @@
 # Installer GripHub untuk Linux dan macOS.
 #
 # Pakai cepat:
-#   curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.3/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.8/install.sh | sh
 #
 # Override lewat env:
 #   GRIPHUB_VERSION      versi rilis tanpa awalan "v" (kosong = latest)
 #   GRIPHUB_INSTALL_DIR  direktori tujuan (default: $HOME/.local/bin)
-#   GRIPHUB_BASE_URL     basis URL rilis (default: GitHub releases griphub-code)
+#   GRIPHUB_BASE_URL     basis URL rilis (wajib https://; HTTP hanya untuk localhost)
 #   GRIPHUB_LIB_DIR      opsional: salin file pendukung (mis. LICENSE) ke sini
 #   GRIPHUB_UNINSTALL    1 = lepas binary GripHub dari direktori tujuan
-#   GRIPHUB_VERIFY_ATTESTATION  1 = verifikasi atestasi arsip dengan `gh` (bila ada)
+#   GRIPHUB_VERIFY_ATTESTATION  1 = verifikasi atestasi arsip dengan `gh` 2.49+ (bila ada)
 #
 # Tidak perlu root. Installer tidak pernah memanggil sudo.
 
@@ -80,18 +80,21 @@ Penggunaan:
 
 Opsi:
   --version <versi>  Pasang versi tertentu, mis. 0.1.0 atau v0.1.0.
-                     Tanpa opsi ini, rilis terbaru (latest) dipakai.
+                     Tanpa opsi ini, arsip terbaru (latest) diunduh, termasuk
+                     saat skrip installer diambil dari URL tag rilis.
   --uninstall        Hapus binary GripHub dari direktori tujuan.
   -h, --help         Tampilkan bantuan ini.
 
 Variabel lingkungan:
   GRIPHUB_VERSION      Sama seperti --version (kosong = latest).
   GRIPHUB_INSTALL_DIR  Direktori tujuan binary (default: $HOME/.local/bin).
-  GRIPHUB_BASE_URL     Basis URL rilis.
+  GRIPHUB_BASE_URL     Basis URL rilis; wajib https:// kecuali host localhost,
+                       127.0.0.1, atau [::1] (HTTP untuk pengembangan lokal).
   GRIPHUB_LIB_DIR      Opsional; direktori untuk file pendukung dari arsip.
   GRIPHUB_UNINSTALL    Set 1 untuk lepas pasang (sama seperti --uninstall).
   GRIPHUB_VERIFY_ATTESTATION  Set 1 untuk verifikasi atestasi provenance dengan
-                       `gh` bila tersedia; tanpa `gh` langkah ini dilewati.
+                       `gh` 2.49+ bila tersedia; tanpa `gh` atau dengan `gh`
+                       lama langkah ini dilewati.
 
 Contoh:
   curl -fsSL .../install.sh | sh
@@ -146,6 +149,15 @@ fi
 
 [ -n "$INSTALL_DIR" ] || die "GRIPHUB_INSTALL_DIR tidak boleh kosong"
 BASE_URL="${BASE_URL%/}"
+
+# Tolak basis URL tidak aman sebelum ada unduhan. HTTP hanya untuk loopback
+# agar pengujian lokal tetap mungkin; host lain wajib https://.
+BASE_URL_CHECK=$(printf '%s' "$BASE_URL" | tr '[:upper:]' '[:lower:]')
+case "$BASE_URL_CHECK" in
+  https://[!/]*) ;;
+  http://localhost|http://localhost/*|http://localhost:*|http://127.0.0.1|http://127.0.0.1/*|http://127.0.0.1:*|http://\[::1\]|http://\[::1\]/*|http://\[::1\]:*) ;;
+  *) die "GRIPHUB_BASE_URL harus https:// (HTTP hanya untuk localhost, 127.0.0.1, atau [::1]): $BASE_URL" ;;
+esac
 
 # Versi harus semver tanpa awalan "v"; menolak spasi, slash, dan "..".
 if [ -n "$VERSION" ]; then

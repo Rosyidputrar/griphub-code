@@ -1,12 +1,12 @@
 # Installer GripHub untuk Windows x64.
 #
 # Pakai cepat (PowerShell):
-#   irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.3/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.8/install.ps1 | iex
 #
 # Override lewat env:
 #   GRIPHUB_VERSION      versi rilis tanpa awalan "v" (kosong = latest)
-#   GRIPHUB_BASE_URL     basis URL rilis (default: GitHub releases griphub-code)
-#   GRIPHUB_VERIFY_ATTESTATION  1 = verifikasi atestasi arsip dengan `gh` (bila ada)
+#   GRIPHUB_BASE_URL     basis URL rilis (wajib https://; HTTP hanya untuk localhost)
+#   GRIPHUB_VERIFY_ATTESTATION  1 = verifikasi atestasi arsip dengan `gh` 2.49+ (bila ada)
 #
 # Tidak perlu admin: binary dipasang ke %LOCALAPPDATA%\griphub dan PATH user.
 
@@ -103,6 +103,13 @@ $BaseUrl = if ($env:GRIPHUB_BASE_URL) { $env:GRIPHUB_BASE_URL } else {
     'https://github.com/Rosyidputrar/griphub-code/releases'
 }
 $BaseUrl = $BaseUrl.TrimEnd('/')
+
+# Tolak basis URL tidak aman sebelum ada unduhan. HTTP hanya untuk loopback
+# agar pengujian lokal tetap mungkin; host lain wajib https://.
+if ($BaseUrl -notmatch '^https://[^/]+' -and
+    $BaseUrl -notmatch '^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|\?|#|$)') {
+    throw "GRIPHUB_BASE_URL harus https:// (HTTP hanya untuk localhost, 127.0.0.1, atau [::1]): $BaseUrl"
+}
 
 $InstallDir = Join-Path $env:LOCALAPPDATA 'griphub'
 $Asset = 'griphub-windows-x64.zip'
