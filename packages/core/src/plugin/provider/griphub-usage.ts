@@ -32,16 +32,19 @@ export const blocks = (reading: Reading, required?: number, reserved = 0) => {
   return !GriphubBudget.allows(available, required)
 }
 
-/** One started step's promise to pay at least the model floor; the request still pays whatever the tokens cost. */
+/**
+ * One session's promise to pay at least a model floor; the request still pays whatever the tokens cost. `stepID` is
+ * attached later by `session.step.started`, because the request gate promises the floor before the step exists.
+ */
 export type Reservation = {
-  readonly stepID: string
   readonly sessionID: string
-  readonly model: string
   readonly floorCredits: number
-  readonly keyHash?: string
+  /** When the gate created this promise; a missing end event is cleaned up by `RESERVATION_TTL_MS`. */
+  readonly startedAt: number
+  readonly stepID?: string
 }
 
-/** The sum of the floors reserved by other steps; `excludeSessionID` skips the caller's own reservation. */
+/** The sum of the floors reserved by other sessions; `excludeSessionID` skips the caller's own reservation. */
 export function reservationTotal(
   reservations: ReadonlyMap<string, Reservation> | ReadonlyArray<Reservation>,
   excludeSessionID?: string,
@@ -65,19 +68,54 @@ export function availableAfterReservations(
   return balance - reservationTotal(reservations, excludeSessionID)
 }
 
+/** A reservation with no end event is dropped this long after the gate created it. */
+export const RESERVATION_TTL_MS = 10 * 60_000
+
 /**
  * Reservation state carried by the plugin. Only the floor is reserved: a long output can cost more than the gate saw,
- * so this narrows the parallel overspend window rather than guaranteeing a full invoice.
+ * so this narrows the parallel overspend window rather than guaranteeing a full invoice. The key is the session, and
+ * the gate creates the promise before it reads the balance, so two parallel sessions cannot both see the full amount.
  */
-export function reservationBook() {
+export function reservationBook(now: () => number = Date.now) {
   const entries = new Map<string, Reservation>()
+  const prune = () => {
+    const at = now()
+    for (const [sessionID, reservation] of entries) {
+      if (at - reservation.startedAt >= RESERVATION_TTL_MS) entries.delete(sessionID)
+    }
+  }
   return {
-    start(reservation: Reservation) {
-      entries.set(reservation.sessionID, reservation)
+    /** Promise the session's floor once; false when it already has an active reservation. */
+    ensure(sessionID: string, floorCredits: number, startedAt = now()) {
+      prune()
+      if (entries.has(sessionID)) return false
+      entries.set(sessionID, { sessionID, floorCredits, startedAt })
+      return true
+    },
+    /** Attach the step the request turned into; a step never creates its own reservation. */
+    attachStep(sessionID: string, stepID: string) {
+      prune()
+      const current = entries.get(sessionID)
+      if (!current) return false
+      entries.set(sessionID, { ...current, stepID })
+      return true
+    },
+    /** Release a gate-owned reservation; a promise already attached to a step belongs to that step. */
+    release(sessionID: string) {
+      prune()
+      const current = entries.get(sessionID)
+      if (!current || current.stepID !== undefined) return false
+      entries.delete(sessionID)
+      return true
     },
     /** Release only the step that owns the session's reservation; a newer step keeps its own. */
     end(sessionID: string, stepID: string) {
-      if (entries.get(sessionID)?.stepID === stepID) entries.delete(sessionID)
+      prune()
+      const current = entries.get(sessionID)
+      if (!current) return false
+      if (current.stepID !== undefined && current.stepID !== stepID) return false
+      entries.delete(sessionID)
+      return true
     },
     forget(sessionID: string) {
       entries.delete(sessionID)
@@ -86,12 +124,15 @@ export function reservationBook() {
       entries.clear()
     },
     total(excludeSessionID?: string) {
+      prune()
       return reservationTotal(entries, excludeSessionID)
     },
     available(balance: number | null | undefined, excludeSessionID?: string) {
+      prune()
       return availableAfterReservations(balance, entries, excludeSessionID)
     },
     get size() {
+      prune()
       return entries.size
     },
   }
@@ -341,6 +382,8 @@ export type Snapshot = {
   readonly billing?: Billing
   /** The last portal outcome; absent in files written before this field existed. */
   readonly status?: Status
+  /** The last request-history outcome, kept apart from the balance status; absent when billing was never polled. */
+  readonly billingStatus?: Status
   /** Credits promised to in-flight steps at write time; absent when nothing was reserved. */
   readonly reserved?: number
   /** The balance left after `reserved`; absent when the balance is unknown. */
@@ -401,6 +444,8 @@ export const snapshot = (input: {
   readonly models: readonly CatalogModel[]
   readonly billing?: Billing
   readonly status?: Status
+  /** The request-history outcome; it must never overwrite the balance `status`. */
+  readonly billingStatus?: Status
   /** Credits promised to in-flight steps; omit when nothing is reserved so the old shape stays unchanged. */
   readonly reserved?: number
 }): Snapshot => ({
@@ -420,6 +465,7 @@ export const snapshot = (input: {
   // Keep the key absent in the object when there is no billing state, so an older snapshot shape stays unchanged.
   ...(input.billing ? { billing: billingFields(input.billing) } : {}),
   ...(input.status ? { status: input.status } : {}),
+  ...(input.billingStatus ? { billingStatus: input.billingStatus } : {}),
   // Reservation fields are optional so a file written before they existed stays valid and byte-compatible.
   ...(input.reserved === undefined
     ? {}

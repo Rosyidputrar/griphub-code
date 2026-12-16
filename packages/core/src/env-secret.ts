@@ -120,6 +120,9 @@ const layer = Layer.effect(
     const redactors = new Map<ProjectSchema.ID, EnvSecretRedact.Redactor>()
     // Retain values rotated or removed during this server's lifetime so retained shell output files stay scrubbed.
     const retired = new Map<string, Array<{ readonly name: string; readonly value: string }>>()
+    // Every GripHub credential value this process has ever seen, per integration. A redactor rebuild must keep
+    // scrubbing a value whose credential was removed or rotated away; only the current DB rows would forget it.
+    const knownCredentialKeys = new Map<string, Set<string>>()
     // A redactor caches the credential values it saw. Saving or switching a connection must rebuild it so the new key
     // is scrubbed and a removed one is not mistaken for the active secret.
     yield* bus
@@ -134,6 +137,14 @@ const layer = Layer.effect(
       const current = retired.get(key) ?? []
       if (current.some((entry) => entry.name === name && entry.value === value)) return
       retired.set(key, [...current, { name, value }])
+    }
+
+    // Union, never replace: a removed or rotated credential value stays redacted for this process.
+    const rememberCredentialKeys = (integrationID: string, values: readonly string[]) => {
+      const known = knownCredentialKeys.get(integrationID) ?? new Set<string>()
+      for (const value of values) known.add(value)
+      knownCredentialKeys.set(integrationID, known)
+      return [...known]
     }
 
     const invalidate = (scope: Scope, projectID: ProjectSchema.ID | undefined) => {
@@ -293,15 +304,18 @@ const layer = Layer.effect(
       // The GripHub provider accepts its key from the environment or from /connect. Register both values under a safe
       // name; the credential value is only read to build the redactor and is never logged or returned.
       const griphubKey = process.env.GRIPHUB_API_KEY?.trim()
+      const griphubIntegration = Integration.ID.make("griphub")
       const saved = yield* db
         .select({ value: CredentialTable.value })
         .from(CredentialTable)
-        .where(eq(CredentialTable.integration_id, Integration.ID.make("griphub")))
+        .where(eq(CredentialTable.integration_id, griphubIntegration))
         .orderBy(asc(CredentialTable.active), asc(CredentialTable.time_created), asc(CredentialTable.id))
         .all()
         .pipe(Effect.orDie)
       // Every saved GripHub key is a secret, including one a rotation left behind, so all of them are registered.
-      const credentialKeys = saved.flatMap((row) => (row.value?.type === "key" ? [row.value.key] : []))
+      const savedKeys = saved.flatMap((row) => (row.value?.type === "key" ? [row.value.key] : []))
+      // A removed or rotated credential is no longer in the DB, but it may already appear in retained shell output.
+      const credentialKeys = rememberCredentialKeys(griphubIntegration, savedKeys)
       const previous = [...(retired.get("global") ?? []), ...(retired.get(scopeKey("project", projectID)) ?? [])]
       const built = EnvSecretRedact.create(
         [

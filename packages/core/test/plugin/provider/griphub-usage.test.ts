@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import { NodeFileSystem } from "@effect/platform-node"
 import { Cause, Deferred, Effect, Fiber, FileSystem, Option } from "effect"
+import { HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { GriphubUsage } from "@opencode/core/plugin/provider/griphub-usage"
@@ -16,6 +17,16 @@ const models = [
   { id: "glm-5.4", healthy: true, creditsPerMillion: 4, floorCredits: 0.1 },
   { id: "glm-5.3-flash", healthy: false, creditsPerMillion: undefined, floorCredits: undefined },
 ]
+
+const httpError = (status: number) => {
+  const request = HttpClientRequest.get("https://griphub.test/api")
+  return new HttpClientError.HttpClientError({
+    reason: new HttpClientError.StatusCodeError({
+      request,
+      response: HttpClientResponse.fromWeb(request, new Response(null, { status })),
+    }),
+  })
+}
 
 describe("griphub usage snapshot", () => {
   it.effect("serializes the catalog and account state", () =>
@@ -310,33 +321,83 @@ describe("griphub usage snapshot", () => {
     }),
   )
 
-  it.effect("reserves each session's floor so a second parallel step sees the remaining balance", () =>
+  it.effect("promises a session's floor before reading the balance so a parallel session is blocked", () =>
     Effect.sync(() => {
-      const book = GriphubUsage.reservationBook()
-      const stepA = { stepID: "step-a", sessionID: "ses-a", model: "glm-5.4", floorCredits: 0.1 }
-      const stepB = { stepID: "step-b", sessionID: "ses-b", model: "glm-5.4", floorCredits: 0.1 }
-      // A starts first and is the only reservation the gate can see.
-      book.start(stepA)
-      expect(GriphubUsage.blocks({ balance: 0.15, live: true }, 0.1, book.total("ses-a"))).toBe(false)
+      const now = Date.parse("2026-12-14T03:00:00.000Z")
+      const book = GriphubUsage.reservationBook(() => now)
+      // The same order as the http.request hook: floor, ensure, other sessions, read, blocks, roll back on a block.
+      const gate = (sessionID: string) => {
+        const required = 0.1
+        const added = book.ensure(sessionID, required, now)
+        const reserved = book.total(sessionID)
+        const blocked = GriphubUsage.blocks({ balance: 0.15, live: true }, required, reserved)
+        if (blocked && added) book.release(sessionID)
+        return { blocked, added }
+      }
 
-      // B starts while A is still in flight, so the same live balance now has only 0.05 available to B.
-      book.start(stepB)
-      expect(book.available(0.15, "ses-a")).toBeCloseTo(0.05)
+      // A makes its promise before the portal read, so B sees only 0.05 left and is blocked before its first token.
+      expect(gate("ses-a")).toEqual({ blocked: false, added: true })
       expect(book.available(0.15, "ses-b")).toBeCloseTo(0.05)
-      expect(GriphubUsage.blocks({ balance: 0.15, live: true }, 0.1, book.total("ses-b"))).toBe(true)
+      expect(gate("ses-b")).toEqual({ blocked: true, added: true })
+      // The blocked attempt released its own promise, so A's floor is the only one still held.
+      expect(book.total()).toBeCloseTo(0.1)
 
       // A ended releases its floor, so the waiting session now passes even on the same live balance.
+      book.attachStep("ses-a", "step-a")
       book.end("ses-a", "step-a")
       expect(book.available(0.15, "ses-b")).toBe(0.15)
       expect(GriphubUsage.blocks({ balance: 0.15, live: true }, 0.1, book.total("ses-b"))).toBe(false)
     }),
   )
 
+  it.effect("ensures once per session and cleans up a reservation whose end event never arrives", () =>
+    Effect.sync(() => {
+      let now = Date.parse("2026-12-14T03:00:00.000Z")
+      const book = GriphubUsage.reservationBook(() => now)
+      const required = 0.1
+
+      // Two gates for the same session must not double its promise.
+      expect(book.ensure("ses-a", required, now)).toBe(true)
+      expect(book.ensure("ses-a", required, now)).toBe(false)
+      expect(book.total()).toBeCloseTo(required)
+
+      // No step ended, so the TTL eventually drops the orphaned promise before it can block a session forever.
+      now += GriphubUsage.RESERVATION_TTL_MS - 1
+      expect(book.total()).toBeCloseTo(required)
+      now += 1
+      expect(book.total()).toBe(0)
+      expect(book.size).toBe(0)
+    }),
+  )
+
+  it.effect("releases only the owning step and never a gate-owned or newer reservation", () =>
+    Effect.sync(() => {
+      const now = Date.parse("2026-12-14T03:00:00.000Z")
+      const book = GriphubUsage.reservationBook(() => now)
+
+      // A gate-owned promise can be rolled back, but an attached step owns its promise instead.
+      expect(book.ensure("ses-a", 0.1, now)).toBe(true)
+      expect(book.release("ses-a")).toBe(true)
+      expect(book.ensure("ses-a", 0.1, now)).toBe(true)
+      expect(book.attachStep("ses-a", "step-old")).toBe(true)
+      expect(book.release("ses-a")).toBe(false)
+      expect(book.size).toBe(1)
+
+      // A late end for the replaced step must not release the newer reservation.
+      expect(book.attachStep("ses-a", "step-new")).toBe(true)
+      expect(book.end("ses-a", "step-old")).toBe(false)
+      expect(book.total()).toBeCloseTo(0.1)
+      expect(book.end("ses-a", "step-new")).toBe(true)
+      expect(book.size).toBe(0)
+    }),
+  )
+
   it.effect("fails open on an unknown balance and clears on a key switch or deleted session", () =>
     Effect.sync(() => {
-      const book = GriphubUsage.reservationBook()
-      book.start({ stepID: "step-a", sessionID: "ses-a", model: "glm-5.4", floorCredits: 0.1 })
-      book.start({ stepID: "step-b", sessionID: "ses-b", model: "glm-5.4", floorCredits: 0.1 })
+      const now = Date.parse("2026-12-14T03:00:00.000Z")
+      const book = GriphubUsage.reservationBook(() => now)
+      book.ensure("ses-a", 0.1, now)
+      book.ensure("ses-b", 0.1, now)
 
       // Unknown and restored balances never reserve anything away; the live flag still decides the gate.
       expect(book.available(null, "ses-b")).toBeNull()
@@ -348,12 +409,6 @@ describe("griphub usage snapshot", () => {
       expect(book.size).toBe(1)
       book.clear()
       expect(book.size).toBe(0)
-
-      // A late end event for a replaced step must not release the newer reservation.
-      book.start({ stepID: "step-new", sessionID: "ses-a", model: "glm-5.4", floorCredits: 0.1 })
-      book.end("ses-a", "step-old")
-      expect(book.size).toBe(1)
-      expect(book.total()).toBe(0.1)
     }),
   )
 
@@ -374,6 +429,44 @@ describe("griphub usage snapshot", () => {
       const withStatus = GriphubUsage.snapshot({ now: at, keyHash, balanceAt, usage, models, status })
       expect(withStatus.status).toEqual(status)
       expect(JSON.stringify(withStatus)).not.toContain("body")
+    }),
+  )
+
+  it.effect("keeps the balance status and billing status apart in one snapshot", () =>
+    Effect.sync(() => {
+      const now = Date.parse("2026-12-14T03:00:00.000Z")
+      // Balance answers 401 while the request history answers 200: the snapshot still reports auth for the account.
+      const balanceFailed = GriphubUsage.statusFromError(httpError(401), now)
+      const billingOk = GriphubUsage.statusOk(now + 1_000)
+      const auth = GriphubUsage.snapshot({
+        now,
+        keyHash,
+        balanceAt,
+        usage,
+        models,
+        status: balanceFailed,
+        billingStatus: billingOk,
+      })
+      expect(auth.status?.state).toBe("auth")
+      expect(auth.billingStatus?.state).toBe("ok")
+
+      // Billing answers 500 while the balance is healthy: `status` stays ok and only `billingStatus` reports network.
+      const balanceOk = GriphubUsage.statusOk(now)
+      const billingFailed = GriphubUsage.statusFromError(httpError(500), now + 1_000)
+      const degraded = GriphubUsage.snapshot({
+        now,
+        keyHash,
+        balanceAt,
+        usage,
+        models,
+        status: balanceOk,
+        billingStatus: billingFailed,
+      })
+      expect(degraded.status?.state).toBe("ok")
+      expect(degraded.billingStatus?.state).toBe("network")
+      // The old snapshot shape is unchanged when billing was never polled.
+      const plain = GriphubUsage.snapshot({ now, keyHash, balanceAt, usage, models, status: balanceOk })
+      expect("billingStatus" in plain).toBe(false)
     }),
   )
 

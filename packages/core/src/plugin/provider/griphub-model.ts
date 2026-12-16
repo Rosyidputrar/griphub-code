@@ -130,14 +130,18 @@ export type CatalogRetryPlan =
  * A key that was just connected can reach the model list before the portal has priced it, so the cold catalog arrives
  * as the unpriced model-status fallback and the balance is still null. This is a transient state worth a short retry.
  * A mostly priced catalog with a live balance is healthy and must not schedule anything. Without a key there is
- * nothing to load, and without a catalog the caller has not discovered anything to improve.
+ * nothing to load, and without a catalog the caller has not discovered anything to improve. An empty catalog with a
+ * key is a transient portal answer, so it uses the same bounded retry as the unpriced fallback.
  */
 export function catalogNeedsRetry(
   models: readonly RetryModel[] | undefined,
   usage: RetryUsage | undefined,
   hasKey = true,
 ): boolean {
-  if (!hasKey || !models || models.length === 0) return false
+  if (!hasKey || !models) return false
+  // An empty answer is not a healthy catalog: with a key, the portal may still be about to price it, so retry within
+  // the bounded two-attempt budget. Without a key there is nothing to load and the caller skips before this point.
+  if (models.length === 0) return true
   const unpriced = models.filter(
     (model) => typeof model.creditsPerMillion !== "number" || !Number.isFinite(model.creditsPerMillion),
   ).length

@@ -290,7 +290,9 @@ const layer = Layer.effect(
           valueChanged: updates.value !== undefined,
           labelChanged: updates.label !== undefined && updates.label !== credential.label,
         })
-        if (updates.label !== undefined && updates.label !== credential.label)
+        // A label change or a rotated value must rebuild the redactor cache; otherwise shell output keeps scrubbing
+        // only the old key. Publish once even when both changed.
+        if ((updates.label !== undefined && updates.label !== credential.label) || updates.value !== undefined)
           yield* bus.publish(
             Event.Updated,
             { integrationID: credential.integrationID, credentialID: id },

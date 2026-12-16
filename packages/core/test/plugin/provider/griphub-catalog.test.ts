@@ -109,4 +109,10 @@ describe("griphub provisional catalog", () => {
   test("without a key there is nothing to retry", () => {
     expect(catalogIncomplete("status", models, live, false)).toBe(false)
   })
+
+  test("an empty catalog with a key is incomplete and without one is skipped", () => {
+    expect(catalogIncomplete("list", [], undefined, true)).toBe(true)
+    expect(catalogIncomplete(undefined, [], undefined, true)).toBe(true)
+    expect(catalogIncomplete("list", [], undefined, false)).toBe(false)
+  })
 })

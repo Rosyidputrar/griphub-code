@@ -265,6 +265,50 @@ describe("EnvSecret.Service", () => {
     }),
   )
 
+  storageIt.effect("keeps a rotated or removed GripHub credential redacted for the whole process", () =>
+    Effect.gen(function* () {
+      const db = (yield* Database.Service).db
+      const secrets = yield* EnvSecret.Service
+      const credentials = yield* Credential.Service
+      const projectID = ProjectSchema.ID.make("proj_griphub_credential_retain")
+      yield* upsertProject(db, { id: projectID, canonical: AbsolutePath.make("/tmp/proj-griphub-credential-retain") })
+
+      const previous = process.env.GRIPHUB_API_KEY
+      const oldKey = "ghr_rotate_secret_1234"
+      const newKey = "ghr_rotate_secret_5678"
+      try {
+        delete process.env.GRIPHUB_API_KEY
+        const created = yield* credentials.create({
+          integrationID: Integration.ID.make("griphub"),
+          label: "GripHub",
+          value: Credential.Key.make({ type: "key", key: oldKey }),
+        })
+        const first = yield* secrets.redactor(projectID)
+        expect(first.text(oldKey)).toBe("[REDACTED:GRIPHUB_API_KEY]")
+
+        // Rotating the value must rebuild the redactor (cache invalidation) and keep the old value scrubbed too.
+        yield* credentials.update(created.id, {
+          value: Credential.Key.make({ type: "key", key: newKey }),
+        })
+        yield* Effect.yieldNow
+        const rotated = yield* secrets.redactor(projectID)
+        expect(rotated.text(oldKey)).toBe("[REDACTED:GRIPHUB_API_KEY]")
+        expect(rotated.text(newKey)).toBe("[REDACTED:GRIPHUB_API_KEY]")
+
+        // Removing the credential must not forget the value an already retained shell output may still contain.
+        yield* credentials.remove(created.id)
+        yield* Effect.yieldNow
+        const removed = yield* secrets.redactor(projectID)
+        expect(removed.text(oldKey)).toBe("[REDACTED:GRIPHUB_API_KEY]")
+        expect(removed.text(newKey)).toBe("[REDACTED:GRIPHUB_API_KEY]")
+        expect(yield* secrets.resolve(projectID)).toEqual({})
+      } finally {
+        if (previous === undefined) delete process.env.GRIPHUB_API_KEY
+        else process.env.GRIPHUB_API_KEY = previous
+      }
+    }),
+  )
+
   storageIt.effect("adds no GRIPHUB_API_KEY needle when the environment value is empty or absent", () =>
     Effect.gen(function* () {
       const db = (yield* Database.Service).db

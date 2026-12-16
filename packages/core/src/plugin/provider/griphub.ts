@@ -196,11 +196,13 @@ export const GriphubPlugin = define({
     // adopted, so a switch drops the previous account's history before reading the next one.
     let billing = GriphubUsage.initial
     let billingKey: string | undefined
+    let billingStatus: GriphubUsage.Status | undefined
     let billingPolledAt = 0
     let billingPublishedAt = 0
     let billingPublishedChangedAt = 0
     const resetBilling = () => {
       billing = GriphubUsage.initial
+      billingStatus = undefined
       billingPolledAt = 0
       billingPublishedAt = 0
       billingPublishedChangedAt = 0
@@ -208,9 +210,11 @@ export const GriphubPlugin = define({
     // A scheduled retry belongs to the key that scheduled it. A switch or logout clears the map, so the next account
     // starts with its own two attempts instead of inheriting the previous account's budget.
     const retries = new Map<string, { attempts: number; pending: boolean }>()
-    // Each started GripHub step promises its model floor for its session. A parallel request only sees the floors of
-    // the other sessions, so ten subagents cannot all pass the same live balance. Only the floor is reserved: a long
-    // output can still cost more than the gate saw, so this narrows the parallel overspend window rather than closing it.
+    // Each request promises its model floor for its session before the balance is read. A parallel request only sees
+    // the floors of the other sessions, so ten subagents cannot all pass the same live balance. Only the floor is
+    // reserved: a long output can still cost more than the gate saw, so this narrows the parallel overspend window
+    // rather than closing it. The reservation starts in `http.request`, before the step exists; `session.step.started`
+    // only attaches the step ID so its end event can release exactly that promise.
     const reservations = GriphubUsage.reservationBook()
     const resetUsage = () => {
       usage.value = undefined
@@ -229,6 +233,12 @@ export const GriphubPlugin = define({
     const setStatus = (status: GriphubUsage.Status) => {
       const changed = usage.status?.state !== status.state
       usage.status = status
+      return changed
+    }
+    // The request history has its own status; a billing failure must never turn a healthy balance into an auth error.
+    const setBillingStatus = (status: GriphubUsage.Status) => {
+      const changed = billingStatus?.state !== status.state
+      billingStatus = status
       return changed
     }
     const billingView = (now: number): GriphubUsage.Billing => ({
@@ -250,6 +260,7 @@ export const GriphubPlugin = define({
           const value = usage.value ?? { balance: null, discountRate: null, creditExpiresAt: null }
           const balanceAt = usage.balanceAt
           const status = usage.status
+          const billingStatusAt = billingStatus
           const reserved = reservations.total()
           const models = catalog.models
           const now = yield* Clock.currentTimeMillis
@@ -267,6 +278,7 @@ export const GriphubPlugin = define({
               models,
               billing: billingView(now),
               ...(status ? { status } : {}),
+              ...(billingStatusAt ? { billingStatus: billingStatusAt } : {}),
               ...(reserved > 0 ? { reserved } : {}),
             }),
           }).pipe(Effect.ignore)
@@ -440,8 +452,8 @@ export const GriphubPlugin = define({
             usage.keyHash === keyHash
           if (stillCurrent) {
             const changed = "error" in read
-              ? setStatus(GriphubUsage.statusFromError(read.error, now, usage.status))
-              : setStatus(GriphubUsage.statusOk(now))
+              ? setBillingStatus(GriphubUsage.statusFromError(read.error, now, billingStatus))
+              : setBillingStatus(GriphubUsage.statusOk(now))
             if (changed) yield* publishSoon()
           }
           const requests = "requests" in read ? read.requests : undefined
@@ -518,12 +530,18 @@ export const GriphubPlugin = define({
       "http.request",
       (event) =>
         Effect.gen(function* () {
-          const reading = yield* readUsage()
-          // Gate on what this request actually costs to start: the floor of the requested model. Another session's
-          // in-flight step has already promised its own floor, so only this session's reservation is excluded.
+          // Promise this session's floor before reading the balance. The gate used to wait for `session.step.started`,
+          // which runs after the first token, so a burst of parallel requests all passed against the same balance.
           const required = floorFor(discovered.value?.models ?? [], event.model.id)
+          const started = yield* Clock.currentTimeMillis
+          const added = reservations.ensure(event.sessionID, required, started)
+          // Gate on what this request actually costs to start: the floor of the requested model. Another session's
+          // in-flight request has already promised its own floor, so only this session's reservation is excluded.
           const reserved = reservations.total(event.sessionID)
+          const reading = yield* readUsage()
           if (!GriphubUsage.blocks(reading, required, reserved)) return
+          // Release only the promise this gate just made; a step that attached in the meantime owns it.
+          if (added) reservations.release(event.sessionID)
           // A 402 is what opencode maps to a quota error, so a step fails as an exhausted balance rather than auth.
           event.response = new Response(
             JSON.stringify({ error: { message: "Saldo kredit GripHub tidak mencukupi untuk melanjutkan." } }),
@@ -577,15 +595,9 @@ export const GriphubPlugin = define({
                   sessionID: event.data.sessionID,
                   model: event.data.model,
                 })
-                // Promise at least this model's floor for the step's session; the gate in `http.request` is unchanged,
-                // it only subtracts what other sessions have promised.
-                reservations.start({
-                  stepID: event.data.assistantMessageID,
-                  sessionID: event.data.sessionID,
-                  model: event.data.model.id,
-                  floorCredits: floorFor(discovered.value?.models ?? [], event.data.model.id),
-                  keyHash: usage.keyHash,
-                })
+                // Attach the step that the gated request became. The promise was made by `http.request` before the
+                // balance read; a step never creates a new reservation, so a missing gate stays fail-open.
+                reservations.attachStep(event.data.sessionID, event.data.assistantMessageID)
                 // The pending exists before the step ends, so a fast request row can claim it immediately.
                 billing = GriphubUsage.startStep(billing, {
                   stepID: event.data.assistantMessageID,

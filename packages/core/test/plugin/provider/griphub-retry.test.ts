@@ -24,7 +24,13 @@ describe("griphub catalog retry", () => {
     expect(catalogNeedsRetry(fallback, live, false)).toBe(false)
     expect(catalogNeedsRetry(priced, live, false)).toBe(false)
     expect(catalogNeedsRetry(undefined, undefined, true)).toBe(false)
-    expect(catalogNeedsRetry([], undefined, true)).toBe(false)
+    // An empty answer with no key has nothing to load.
+    expect(catalogNeedsRetry([], undefined, false)).toBe(false)
+  })
+
+  test("retries an empty catalog only while a key can load it", () => {
+    expect(catalogNeedsRetry([], undefined, true)).toBe(true)
+    expect(catalogNeedsRetry([], live, true)).toBe(true)
   })
 
   test("tolerates a few unpriced models in a mostly priced catalog", () => {
@@ -56,6 +62,16 @@ describe("griphub catalog retry schedule", () => {
     expect(plan(retries, "key-a", true)).toBe(RETRY_DELAYS_MS[1])
     retries.get("key-a")!.pending = false
     expect(plan(retries, "key-a", true)).toBeUndefined()
+  })
+
+  test("an empty catalog with a key gives up after the two bounded attempts", () => {
+    const retries = new Map<string, State>()
+    const needsRetry = catalogNeedsRetry([], undefined, true)
+    expect(plan(retries, "key-a", needsRetry)).toBe(RETRY_DELAYS_MS[0])
+    retries.get("key-a")!.pending = false
+    expect(plan(retries, "key-a", needsRetry)).toBe(RETRY_DELAYS_MS[1])
+    retries.get("key-a")!.pending = false
+    expect(plan(retries, "key-a", needsRetry)).toBeUndefined()
   })
 
   test("does not schedule a retry for a rich catalog with a live balance", () => {
