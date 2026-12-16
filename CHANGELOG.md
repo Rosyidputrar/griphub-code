@@ -54,6 +54,18 @@ Tema brand menjadi default dan biaya ditampilkan dalam Rupiah.
 - Memakai peran warna brand untuk status dan uang.
 - Memakai perintah `griphub` dan menampilkan biaya dalam Rupiah.
 
+## 0.3.8 — 2026-12-16
+
+Perbaikan dari tiga review independen (core, TUI, rilis).
+
+- **Critical reservasi**: reservasi floor dibuat di awal `http.request`, sebelum gate; TTL 10 menit, idempoten, `stepID` attach, dan pelepasan hanya milik gate/step yang cocok. Burst subagent paralel tidak lagi lolos dengan saldo yang sama.
+- **Redaksi**: key `/connect` yang dihapus/dirotasi tetap diredaksi selama proses; perubahan value credential memicu rebuild cache.
+- **Picker**: free OpenCode hanya disembunyikan bila GripHub terhubung; model aktif tetap terlihat; empty state punya aksi `/connect`; setelah connect, picker menampilkan status katalog + `Coba lagi`, bukan “Tidak ada item”.
+- **Billing konsisten**: angka `kr/sisa` hanya untuk sesi GripHub; `available` net reservasi dipakai di Home/footer/notice/`/usage`; status auth/network tidak lagi tampil sebagai saldo live; notice 402 memakai saldo terakhir/umur.
+- **Epilog**: mode terang memakai banner light dan label `Sesi`/`Lanjutkan`/`Jalankan`.
+- **Expiry**: toast “sudah hangus” terpisah dari H-3; `(lewat)` tetap terlihat di 40 kolom.
+- **Rilis/CI**: header installer v0.3.8; `GRIPHUB_BASE_URL` wajib https (loopback dikecualikan); secret scan menangkap `sk-proj-…`, `xoxb-…`, `gho_/ghs_/ghu_`, `gph_`; CI menjalankan 402 notice, portal error, free-model, usage-limits, billing/catalog/retry; komentar attestation v4.2.2; README `tier` dihapus dan `griphub models` diperjelas.
+
 ## 0.3.7 — 2026-12-16
 
 Sepuluh temuan Medium yang paling terasa.
