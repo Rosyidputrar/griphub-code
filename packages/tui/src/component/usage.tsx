@@ -27,6 +27,8 @@ import { Link } from "../ui/link"
 import { DIALOG_INSET, DIALOG_LIST_INSET, DialogHeader, DialogLayout, dialogWidthFor, useDialog } from "../ui/dialog"
 import { DialogSelect } from "../ui/dialog-select"
 import { useToast } from "../ui/toast"
+import { hasGriphubConnection } from "../util/connected-provider"
+import { DialogIntegration } from "./dialog-integration"
 import {
   formatDollars,
   formatDay,
@@ -53,6 +55,7 @@ export function useUsageLimits() {
   const location = useLocation()
   const ref = () => location.ref ?? data.location.default()
   const providers = createMemo(() => new Map((data.location.provider.list(ref()) ?? []).map((item) => [item.id, item])))
+  const integrations = createMemo(() => data.location.integration.list(ref()) ?? [])
   const info = () => data.location.usage.limits(ref())
   const usage = (model: ModelInfo) => {
     const value = info()
@@ -69,6 +72,8 @@ export function useUsageLimits() {
     usage,
     /** The workspace's Go allowance, shown at the top of `/usage`. */
     go: () => info()?.go,
+    /** GripHub's own branch follows its connection, so its catalog can still be loading. */
+    griphub: () => hasGriphubConnection(integrations()),
     served: (providerID: string) => servedByConsole(providers().get(providerID)),
     /** Whether OpenCode Console serves the provider, Go included. */
     fromConsole: (providerID: string) => providers().get(providerID)?.integrationID === "opencode",
@@ -100,7 +105,8 @@ export function DialogUsage(props: { snapshot?: Snapshot | null } = {}) {
   const dialog = useDialog()
   const theme = useTheme().surface("dialog")
   onMount(() => limits.load(true))
-  const griphub = createMemo(() => limits.models().some((model) => model.providerID === "griphub"))
+  const griphub = createMemo(() => limits.griphub())
+  const griphubModels = createMemo(() => limits.models().some((model) => model.providerID === "griphub"))
   const sessionID = () => (route.data.type === "session" ? route.data.sessionID : undefined)
   const key = (model: ModelInfo) => `${model.providerID}/${model.id}`
   const rows = createMemo(() =>
@@ -126,8 +132,12 @@ export function DialogUsage(props: { snapshot?: Snapshot | null } = {}) {
   return (
     <Switch>
       {/* GripHub bills its own account, so its section replaces the Console list instead of adding a login hint. */}
-      <Match when={griphub()}>
+      <Match when={griphub() && griphubModels()}>
         <DialogGriphubUsage snapshot={props.snapshot} sessionID={sessionID()} />
+      </Match>
+      {/* The credential is stored but its catalog has not arrived yet: don't fall through to the Console branch. */}
+      <Match when={griphub()}>
+        <DialogGriphubPreparing />
       </Match>
       <Match when={limits.info()}>
         {(info) => (
@@ -185,6 +195,51 @@ export function DialogUsage(props: { snapshot?: Snapshot | null } = {}) {
         </DialogLayout>
       </Match>
     </Switch>
+  )
+}
+
+/** GripHub is connected but its catalog is still empty, so offer a retry instead of sending the user to Console. */
+function DialogGriphubPreparing() {
+  const limits = useUsageLimits()
+  const data = useData()
+  const location = useLocation()
+  const dialog = useDialog()
+  const theme = useTheme().surface("dialog")
+  const retry = () => {
+    limits.load(true)
+    // The catalog is served by the provider/model endpoints, so retry those as well as the balance.
+    data.location.provider.invalidate(location.ref)
+    data.location.model.invalidate(location.ref)
+    void Promise.all([
+      data.location.provider.sync(location.ref),
+      data.location.model.sync(location.ref),
+    ]).catch(() => undefined)
+  }
+  return (
+    <DialogSelect
+      title="Pemakaian GripHub"
+      options={[
+        {
+          title: "Coba lagi",
+          value: "retry",
+          description: "Muat ulang katalog GripHub",
+          onSelect: retry,
+        },
+        {
+          title: "Kembali ke /connect",
+          value: "connect",
+          description: "Periksa key GripHub",
+          onSelect: () => dialog.replace(() => <DialogIntegration integrationID="griphub" />),
+        },
+      ]}
+      footer={
+        <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
+          <text fg={theme.text.muted} wrapMode="word">
+            Menyiapkan katalog GripHub…
+          </text>
+        </box>
+      }
+    />
   )
 }
 

@@ -123,7 +123,7 @@ export function formatModelPrice(model: { cost: ReadonlyArray<{ input: number }>
   if (!cost && price?.creditsPerMillion == null) return ""
   const amount =
     price?.creditsPerMillion != null ? price.creditsPerMillion * CREDIT_RUPIAH : (cost?.input ?? 0) * usdIDR()
-  const text = amount === 0 ? "Free" : formatRupiahPerMillion(amount)
+  const text = amount === 0 ? "Gratis" : formatRupiahPerMillion(amount)
   if (price?.floorCredits != null && price.floorCredits > 0) return `${text} · ${formatFloor(price.floorCredits)}`
   return text
 }
@@ -150,7 +150,7 @@ export function ModelDetail(props: {
   const price = () => {
     if (props.price === false) return ""
     const quote = typeof props.price === "object" ? props.price : undefined
-    if (!quote && isFreeModel(props.model)) return "Free"
+    if (!quote && isFreeModel(props.model)) return "Gratis"
     return formatModelPrice(props.model, quote)
   }
   const facts = () => {

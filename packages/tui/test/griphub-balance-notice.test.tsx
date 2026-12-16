@@ -48,6 +48,7 @@ test("a GripHub 402 names the balance, the floor and every next step", async () 
     expect(output).toContain("sisa 0,04 kr · floor 0,1 kr")
     expect(output).toContain("/usage")
     expect(output).toContain("/models")
+    expect(output).toContain("Isi saldo:")
     expect(output).toContain("griphubrouter.web.id/portal")
   }
 })

@@ -3,18 +3,24 @@ import { createMemo, createSignal } from "solid-js"
 import { useData } from "../context/data"
 import { useLocal } from "../context/local"
 import { useLocation } from "../context/location"
+import { useTheme } from "../context/theme"
 import { modelPreferenceKey } from "../model-preference"
+import { DIALOG_LIST_INSET } from "../ui/dialog"
 import { DialogSelect } from "../ui/dialog-select"
+import { useGriphubConnected } from "./use-connected"
 import { FavoriteMarker, ModelDetail, isFreeModel, prioritizeFavorites } from "./model-options"
 
 /**
- * OpenCode's free models are not part of GripHub, so GripHub's pickers hide them. The `opencode` provider itself
- * stays installed for compatibility; `GRIPHUB_SHOW_FREE_MODELS=1` opts the free models back into the pickers.
+ * OpenCode's free models are not part of GripHub, so GripHub's pickers hide them once GripHub is connected. The
+ * `opencode` provider itself stays installed for compatibility; `GRIPHUB_SHOW_FREE_MODELS=1` opts the free models
+ * back into the pickers. Without a GripHub connection there is nothing to replace them with, so they stay listed.
+ * The third argument is optional for callers outside the dialog, which keep the original environment-only behavior.
  */
-export function isHiddenFreeOpenCodeModel(providerID: string, free: boolean) {
+export function isHiddenFreeOpenCodeModel(providerID: string, free: boolean, griphubConnected?: boolean) {
   if (!free || providerID !== "opencode") return false
   const optIn = (process.env.GRIPHUB_SHOW_FREE_MODELS ?? "").toLowerCase()
-  return optIn !== "1" && optIn !== "true"
+  if (optIn === "1" || optIn === "true") return false
+  return griphubConnected ?? true
 }
 
 /** Model picker for users without a connected provider, under the "new-designs" experiment. */
@@ -25,6 +31,8 @@ export function DialogFreeModels(props: {
   const local = useLocal()
   const data = useData()
   const location = useLocation()
+  const griphub = useGriphubConnected()
+  const theme = useTheme().surface("dialog")
   const [query, setQuery] = createSignal("")
   // Favoriting does not reorder the list until the dialog is reopened.
   const favoritePriority = new Set(local.model.favorite().map(modelPreferenceKey))
@@ -37,13 +45,23 @@ export function DialogFreeModels(props: {
     const all = (data.location.model.list(location.ref) ?? [])
       .filter((model) => {
         const free = isFreeModel(model)
-        return model.status !== "deprecated" && free && !isHiddenFreeOpenCodeModel(model.providerID, free)
+        if (model.status === "deprecated" || !free) return false
+        if (!isHiddenFreeOpenCodeModel(model.providerID, free, griphub())) return true
+        // The model in use stays visible so a hidden list never makes the current choice disappear.
+        const current = local.model.current()
+        return current?.providerID === model.providerID && current.modelID === model.id
       })
       .map((model) => {
         const value = { providerID: model.providerID, modelID: model.id }
+        const current = local.model.current()
+        const hidden = isHiddenFreeOpenCodeModel(model.providerID, isFreeModel(model), griphub())
         return {
           value,
           title: model.name,
+          description:
+            hidden && current?.providerID === value.providerID && current.modelID === value.modelID
+              ? "Aktif (disembunyikan dari daftar)"
+              : undefined,
           footer: isFavorite(value) ? <FavoriteMarker /> : undefined,
           detail: () => <ModelDetail model={model} price={false} />,
           onSelect: () => props.onSelect(model.providerID, model.id),
@@ -71,7 +89,7 @@ export function DialogFreeModels(props: {
       actions={[
         {
           command: "model.dialog.provider",
-          title: "hubungkan provider",
+          title: "Hubungkan GripHub",
           selection: "none",
           onTrigger: props.onConnect,
         },
@@ -81,6 +99,13 @@ export function DialogFreeModels(props: {
           onTrigger: (option) => local.model.toggleFavorite(option.value),
         },
       ]}
+      emptyView={
+        <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
+          <text fg={theme.text.muted} wrapMode="word">
+            Belum ada model gratis. Hubungkan GripHub dengan /connect untuk membuka katalog GripHub.
+          </text>
+        </box>
+      }
       onFilter={setQuery}
       flat={true}
       skipFilter={true}

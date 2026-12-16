@@ -456,6 +456,38 @@ test("uses the active location for integration data without scoping credential r
   }
 })
 
+test("localizes the connect menu", async () => {
+  await using fixture = await renderMenu(undefined, { width: 100, height: 40 })
+  await fixture.app.waitForFrame((frame) => frame.includes("Hubungkan integrasi"))
+
+  const frame = fixture.app.captureCharFrame()
+  expect(frame).toContain("Hubungkan integrasi")
+  expect(frame).toContain("Populer")
+  expect(frame).toContain("Layanan")
+  expect(frame).toContain("Hanya environment")
+  expect(frame).toContain("Perlu masuk →")
+  expect(frame).toContain("hubungkan")
+  expect(frame).toContain("OpenAI")
+  expect(frame).toContain("Env only")
+  expect(frame).not.toContain("Connect an integration")
+  expect(frame).not.toContain("Environment only")
+  expect(frame).not.toContain("Sign in required")
+  expect(frame).not.toContain("No integrations")
+})
+
+test("keeps the connect menu inside a 40 column portrait", async () => {
+  await using fixture = await renderMenu(undefined, { width: 40, height: 40 })
+  await fixture.app.waitForFrame((frame) => frame.includes("Hubungkan integrasi"))
+
+  const frame = fixture.app.captureCharFrame()
+  expect(frame).toContain("Hubungkan integrasi")
+  expect(frame).toContain("Populer")
+  expect(frame).toContain("Layanan")
+  expect(frame).toContain("OpenAI")
+  expect(frame).toContain("Env only")
+  for (const line of frame.split("\n")) expect(line.length).toBeLessThanOrEqual(40)
+})
+
 test("leaves MCP integrations out of the connect menu", async () => {
   await using fixture = await renderMenu()
   await fixture.app.waitForFrame((frame) => frame.includes("OpenAI"))
@@ -505,11 +537,11 @@ test("lists Claude Agent's account and sign-in under Anthropic", async () => {
   expect(accounts.split("\n").find((line) => line.includes("Claude Agent"))).toContain("\u25cf")
 
   fixture.app.mockInput.pressEnter()
-  const methods = await fixture.app.waitForFrame((frame) => frame.includes("Connect Anthropic"))
+  const methods = await fixture.app.waitForFrame((frame) => frame.includes("Hubungkan Anthropic"))
   expect(methods).toMatch(/Claude Agent[\s\S]*API key/)
 })
 
-async function renderMenu(integrationID?: string) {
+async function renderMenu(integrationID?: string, size = { width: 100, height: 30 }) {
   const calls = createFetch(async (url, request) => {
     if (url.pathname !== "/api/integration") return undefined
     const directory = decodeURIComponent(request.headers.get("x-opencode-directory") ?? process.cwd())
@@ -537,6 +569,20 @@ async function renderMenu(integrationID?: string) {
           methods: [{ type: "oauth", id: "mcp", label: "Sign in" }],
           connections: [],
           metadata: { source: "mcp" },
+        },
+        {
+          id: "env-only",
+          name: "Env only",
+          methods: [],
+          connections: [
+            {
+              type: "credential",
+              id: "cred_env",
+              label: "Env only",
+              method: "key",
+              status: { status: "needs_auth", message: "Sign in again" },
+            },
+          ],
         },
       ],
     })
@@ -575,7 +621,7 @@ async function renderMenu(integrationID?: string) {
         </ConfigProvider>
       </TestTuiContexts>
     ),
-    { width: 100, height: 30, kittyKeyboard: true, targetFps: 60 },
+    { width: size.width, height: size.height, kittyKeyboard: true, targetFps: 60 },
   )
   app.renderer.start()
 

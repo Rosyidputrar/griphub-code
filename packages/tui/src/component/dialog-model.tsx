@@ -7,11 +7,12 @@ import { DIALOG_LIST_INSET, useDialog } from "../ui/dialog"
 import { DialogIntegration } from "./dialog-integration"
 import { DialogVariant } from "./dialog-variant"
 import * as fuzzysort from "fuzzysort"
-import { useConnected } from "./use-connected"
+import { useConnected, useGriphubConnected } from "./use-connected"
 import { useData } from "../context/data"
 import { modelPreferenceKey } from "../model-preference"
 import { useLocation } from "../context/location"
 import { useNewDesigns } from "../config"
+import { useTheme } from "../context/theme"
 import { read, type Snapshot } from "../griphub-usage"
 import { DialogFreeModels, isHiddenFreeOpenCodeModel } from "./dialog-model-free"
 import {
@@ -91,6 +92,7 @@ function DialogConnectedModels(props: {
   const newDesigns = useNewDesigns()
   const data = useData()
   const location = useLocation()
+  const theme = useTheme().surface("dialog")
   const [query, setQuery] = createSignal("")
   // The usage snapshot is written by the provider plugin's own poll. Read it once here; the dialog is short-lived.
   const [usage, setUsage] = createSignal<Snapshot>()
@@ -146,15 +148,29 @@ function DialogConnectedModels(props: {
     newDesigns() && !props.integrationID && model.providerID === "opencode" && isFreeModel(model)
 
   const connected = useConnected()
+  const griphub = useGriphubConnected()
   const providers = createMemo(
     () => new Map((data.location.provider.list(location.ref) ?? []).map((item) => [item.id, item])),
   )
-  const models = createMemo(
-    () =>
-      (data.location.model.list(location.ref) ?? []).filter(
-        (model) => !isHiddenFreeOpenCodeModel(model.providerID, isFreeModel(model)),
-      ),
-  )
+  // A hidden free model stays listed while it is the one in use, so the picker never loses the current choice.
+  const hiddenCurrent = createMemo(() => {
+    const current = local.model.current()
+    if (!current) return
+    const model = (data.location.model.list(location.ref) ?? []).find(
+      (item) => item.providerID === current.providerID && item.id === current.modelID,
+    )
+    if (!model || model.status === "deprecated") return
+    return isHiddenFreeOpenCodeModel(model.providerID, isFreeModel(model), griphub()) ? model : undefined
+  })
+  const models = createMemo(() => {
+    const list = (data.location.model.list(location.ref) ?? []).filter(
+      (model) => !isHiddenFreeOpenCodeModel(model.providerID, isFreeModel(model), griphub()),
+    )
+    const current = hiddenCurrent()
+    if (!current || list.some((model) => model.providerID === current.providerID && model.id === current.id))
+      return list
+    return [...list, current]
+  })
 
   const showExtra = createMemo(() => connected() && !props.integrationID)
 
@@ -166,6 +182,17 @@ function DialogConnectedModels(props: {
     const timer = renderer.clock.setTimeout(() => setDiscovering(false), 10_000)
     onCleanup(() => renderer.clock.clearTimeout(timer))
   }
+
+  // GripHub's catalog arrives after its key, so the picker follows the provider/model events instead of a timer.
+  // When the events settle without any model, the dialog keeps waiting with a retry and the reason it can see.
+  const [catalogEvents, setCatalogEvents] = createSignal(0)
+  onMount(() => {
+    const offs = [
+      data.on("model.updated", () => setCatalogEvents((value) => value + 1)),
+      data.on("provider.updated", () => setCatalogEvents((value) => value + 1)),
+    ]
+    onCleanup(() => offs.forEach((off) => off()))
+  })
 
   // Built apart from the query so that typing reuses the same options and the list keeps its rows instead of
   // rebuilding one per model on every key.
@@ -183,13 +210,21 @@ function DialogConnectedModels(props: {
           const provider = providers().get(model.providerID)
           const value = { providerID: model.providerID, modelID: model.id }
           const favorite = isFavorite(value)
+          const current = hiddenCurrent()
+          const hidden = current?.providerID === model.providerID && current.id === model.id
           return {
             value,
             providerID: model.providerID,
             providerName: provider?.name ?? model.providerID,
             title: model.name,
             releaseDate: model.time.released,
-            description: newDesigns() ? undefined : favorite ? "(Favorit)" : undefined,
+            description: hidden
+              ? "Aktif (disembunyikan dari daftar)"
+              : newDesigns()
+                ? undefined
+                : favorite
+                  ? "(Favorit)"
+                  : undefined,
             category: connected() ? (freeGroup(model) ? "Gratis" : (provider?.name ?? model.providerID)) : undefined,
             footer: trailing(model, favorite),
             // Search results name the provider inline. The trailing slot keeps the favorite marker instead of
@@ -283,33 +318,90 @@ function DialogConnectedModels(props: {
       "Pilih model",
   )
 
+  const griphubPicker = createMemo(
+    () => props.integrationID === "griphub" || (griphub() && props.integrationID === undefined),
+  )
+  const waiting = createMemo(() => griphubPicker() && modelOptions().length === 0)
+  const waitingReason = createMemo(() => {
+    // Touching the event counter makes the reason update when a provider/model event arrives.
+    catalogEvents()
+    const provider = (data.location.provider.list(location.ref) ?? []).some(
+      (item) => item.id === "griphub" || item.integrationID === "griphub",
+    )
+    if (!provider) return "Provider GripHub belum siap. Coba lagi atau kembali ke /connect."
+    if (catalogEvents() > 0) return "Katalog GripHub kosong setelah pembaruan. Coba lagi atau kembali ke /connect."
+    return "Katalog GripHub belum tersedia. Coba lagi atau kembali ke /connect."
+  })
+  const retryCatalog = () => {
+    data.location.provider.invalidate(location.ref)
+    data.location.model.invalidate(location.ref)
+    void Promise.all([
+      data.location.provider.sync(location.ref),
+      data.location.model.sync(location.ref),
+    ]).catch(() => undefined)
+  }
+  const waitingOptions = [
+    {
+      title: "Coba lagi",
+      value: "retry",
+      description: "Muat ulang katalog GripHub",
+      onSelect: retryCatalog,
+    },
+    {
+      title: "Kembali ke /connect",
+      value: "connect",
+      description: "Periksa key GripHub",
+      onSelect: props.onConnect,
+    },
+  ]
+
   return (
-    <DialogSelect<ReturnType<typeof options>[number]["value"]>
-      searchInTitle
+    <DialogSelect<string | { providerID: string; modelID: string }>
+      searchInTitle={!waiting()}
+      renderFilter={!waiting()}
       titlePlaceholder="Cari model"
-      options={options()}
-      actions={[
-        {
-          command: "model.dialog.provider",
-          title: newDesigns()
-            ? connected()
-              ? "hubungkan integrasi"
-              : "lihat semua integrasi"
-            : connected()
-              ? "Hubungkan integrasi"
-              : "Lihat semua integrasi",
-          selection: "none",
-          onTrigger: props.onConnect,
-        },
-        {
-          command: "model.dialog.favorite",
-          title: newDesigns() ? (option) => (isFavorite(option?.value) ? "hapus favorit" : "favorit") : "Favorit",
-          onTrigger: (option) => {
-            local.model.toggleFavorite(option.value as { providerID: string; modelID: string })
-          },
-        },
-      ]}
+      options={waiting() ? waitingOptions : options()}
+      actions={
+        waiting()
+          ? []
+          : [
+              {
+                command: "model.dialog.provider",
+                title: newDesigns()
+                  ? connected()
+                    ? "hubungkan integrasi"
+                    : "lihat semua integrasi"
+                  : connected()
+                    ? "Hubungkan integrasi"
+                    : "Lihat semua integrasi",
+                selection: "none",
+                onTrigger: props.onConnect,
+              },
+              {
+                command: "model.dialog.favorite",
+                title: newDesigns()
+                  ? (option) => {
+                      const value = typeof option?.value === "object" ? option.value : undefined
+                      return isFavorite(value) ? "hapus favorit" : "favorit"
+                    }
+                  : "Favorit",
+                onTrigger: (option) => {
+                  if (typeof option.value === "string") return
+                  local.model.toggleFavorite(option.value)
+                },
+              },
+            ]
+      }
       onFilter={setQuery}
+      footer={
+        waiting() ? (
+          <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
+            <text fg={theme.text.muted} wrapMode="word">
+              {waitingReason()}
+            </text>
+          </box>
+        ) : undefined
+      }
       emptyView={
         discovering() ? (
           <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
@@ -319,8 +411,8 @@ function DialogConnectedModels(props: {
       }
       flat={true}
       skipFilter={true}
-      title={title()}
-      current={local.model.current()}
+      title={waiting() ? "Menunggu katalog GripHub…" : title()}
+      current={waiting() ? undefined : local.model.current()}
     />
   )
 }

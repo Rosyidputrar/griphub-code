@@ -57,7 +57,7 @@ export function GriphubBalanceNotice(props: {
       </text>
       <box paddingTop={1}>
         <text fg={theme.text.muted} wrapMode="word">
-          Top up:
+          Isi saldo:
         </text>
         <Link href={GRIPHUB_TOP_UP_URL} fg={theme.text.base} wrapMode="word">
           griphubrouter.web.id/portal

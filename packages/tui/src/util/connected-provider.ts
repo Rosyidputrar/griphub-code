@@ -13,3 +13,11 @@ export function hasConnectedProvider(input: {
     (model) => model.providerID !== "opencode" && model.status !== "deprecated" && providers.has(model.providerID),
   )
 }
+
+/**
+ * Whether GripHub itself is connected. Its catalog may still be loading, so this reads the stored connection instead
+ * of the model list: the `/usage` branch and the free-model picker must not wait for GripHub's models to appear.
+ */
+export function hasGriphubConnection(integrations: readonly Pick<IntegrationInfo, "id" | "connections">[]) {
+  return integrations.some((integration) => integration.id === "griphub" && integration.connections.length > 0)
+}

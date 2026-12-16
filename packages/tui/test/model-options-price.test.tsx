@@ -25,8 +25,8 @@ test("a credit rate becomes rupiah per million tokens", () => {
 })
 
 test("a zero rate reads as free", () => {
-  expect(formatModelPrice(model(0), { creditsPerMillion: 0, floorCredits: null })).toBe("Free")
-  expect(formatModelPrice(model(0))).toBe("Free")
+  expect(formatModelPrice(model(0), { creditsPerMillion: 0, floorCredits: null })).toBe("Gratis")
+  expect(formatModelPrice(model(0))).toBe("Gratis")
 })
 
 test("a floor is shown only when the snapshot reports one", () => {

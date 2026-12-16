@@ -161,8 +161,8 @@ export function DialogIntegration(
       const choices = connectChoices(members)
       const credentials = members.flatMap(credentialConnections)
       const connections = members.flatMap((member) => member.connections)
-      let category = "Services"
-      if (integration.id in INTEGRATION_PRIORITY) category = "Popular"
+      let category = "Layanan"
+      if (integration.id in INTEGRATION_PRIORITY) category = "Populer"
       const status = members.map((member) => member.connections[0]?.status).find((status) => status !== undefined)
       return {
         title: integration.name,
@@ -170,8 +170,8 @@ export function DialogIntegration(
         // Matches the ID too, so "google" finds the Google integration that shows as "Gemini API key", and what is
         // listed under the row, so "claude" finds Anthropic.
         searchText: [integration.id, ...members.slice(1).flatMap((member) => [member.id, member.name])].join(" "),
-        description: choices.length === 0 ? "Environment only" : undefined,
-        footer: status ? "Sign in required →" : connectionSummary({ connections }) || undefined,
+        description: choices.length === 0 ? "Hanya environment" : undefined,
+        footer: status ? "Perlu masuk →" : connectionSummary({ connections }) || undefined,
         footerColor: status ? theme.text.feedback.warning.base : undefined,
         category,
         disabled: choices.length === 0 && credentials.length === 0,
@@ -187,16 +187,17 @@ export function DialogIntegration(
 
   return (
     <DialogSelect
-      title="Connect an integration"
+      title="Hubungkan integrasi"
+      footerHints={[{ title: "Integrasi", label: "hubungkan" }]}
       options={options()}
       emptyView={
         <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-          <text fg={theme.text.muted}>No integrations available</text>
+          <text fg={theme.text.muted}>Tidak ada integrasi tersedia</text>
         </box>
       }
       noMatchView={
         <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-          <text fg={theme.text.muted}>No integrations found</text>
+          <text fg={theme.text.muted}>Tidak ada integrasi ditemukan</text>
         </box>
       }
     />
@@ -394,7 +395,7 @@ function selectMethod(
     const newDesigns = useNewDesigns()
     return (
       <DialogSelect
-        title={`Connect ${integration.name}`}
+        title={`Hubungkan ${integration.name}`}
         renderFilter={!newDesigns()}
         options={choices.map((choice) => ({
           title: choice.method.type === "key" ? (choice.method.label ?? "API key") : choice.method.label,
@@ -487,7 +488,7 @@ async function beginKey(
   onConnected?: OnIntegrationConnected,
 ) {
   const answer = method.form
-    ? await formAnswer(dialog, method.label ?? `Connect ${integration.name}`, method.form)
+    ? await formAnswer(dialog, method.label ?? `Hubungkan ${integration.name}`, method.form)
     : undefined
   if (answer === null) return
   dialog.replace(() => (
@@ -682,7 +683,7 @@ function KeyMethod(props: {
 
   return (
     <DialogPrompt
-      title={props.method.label ?? `Connect ${props.integration.name}`}
+      title={props.method.label ?? `Hubungkan ${props.integration.name}`}
       placeholder="API key"
       busy={busy()}
       busyText={griphub() ? "Menyimpan key, menunggu katalog GripHub…" : "Menyimpan key…"}
@@ -691,8 +692,7 @@ function KeyMethod(props: {
         <Show when={griphub() || error()}>
           <box gap={1}>
             <Show when={griphub()}>
-              <text fg={theme.text.muted}>Buat atau salin API key di dashboard GripHub:</text>
-              <text fg={theme.text.muted}>Dashboard → API Keys</text>
+              <text fg={theme.text.muted}>Buat atau salin API key di Dashboard → API Keys:</text>
               <Link href={GRIPHUB_PORTAL} fg={theme.markdown.link} wrapMode="word">
                 {GRIPHUB_PORTAL}
               </Link>

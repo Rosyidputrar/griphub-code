@@ -91,62 +91,194 @@ test("opens the free models list without a connection or a configured provider",
   })
   setup.dialog.replace(() => <DialogModel />)
   await setup.renderOnce()
-  expect(setup.captureCharFrame()).toContain("Model gratis")
+  const frame = setup.captureCharFrame()
+  expect(frame).toContain("Model gratis")
+  // Without a GripHub connection there is nothing to replace the free catalog, so its rows must still be listed.
+  expect(frame).toContain("Free Model")
+})
+
+test("offers connecting GripHub when the free picker has no models", async () => {
+  await using setup = await renderLocal({
+    config: { experimental: { "new-designs": true } },
+    models: [],
+    fetch: (url) => {
+      if (url.pathname !== "/api/provider") return
+      return json({
+        location: { directory },
+        data: [{ id: "opencode", name: "OpenCode", activation: "auto", package: "opencode" }],
+      })
+    },
+  })
+  setup.dialog.replace(() => <DialogModel />)
+  await setup.renderOnce()
+  const frame = setup.captureCharFrame()
+  expect(frame).toContain("Hubungkan GripHub")
+  expect(frame).toContain("/connect")
+  expect(frame).not.toContain("Tidak ada item")
 })
 
 test.each([
-  { newDesigns: true, connected: false },
-  { newDesigns: true, connected: true },
-  { newDesigns: false, connected: true },
+  { newDesigns: true, griphub: false },
+  { newDesigns: true, griphub: true },
+  { newDesigns: false, griphub: true },
 ])(
-  "hides OpenCode's free models from the picker (new designs: $newDesigns, connected: $connected)",
-  async ({ newDesigns, connected }) => {
+  "hides OpenCode's free models only when GripHub is connected (new designs: $newDesigns, GripHub: $griphub)",
+  async ({ newDesigns, griphub }) => {
     await withFreeModels(undefined, async () => {
       await using setup = await renderLocal({
         config: { experimental: { "new-designs": newDesigns } },
         models: [
           { ...model("free"), providerID: "opencode", name: "Free Model", cost: [freeCost] },
-          ...(connected ? [{ ...model("paid"), providerID: "deepseek", name: "Paid Model" }] : []),
+          ...(griphub ? [{ ...model("paid"), providerID: "deepseek", name: "Paid Model" }] : []),
         ],
         fetch: (url) => {
+          if (url.pathname === "/api/integration")
+            return json({
+              location: { directory },
+              data: griphub
+                ? [
+                    {
+                      id: "griphub",
+                      name: "GripHub",
+                      methods: [{ type: "key", label: "API key" }],
+                      connections: [{ type: "credential", id: "cred_gh", label: "GripHub", active: true }],
+                    },
+                  ]
+                : [],
+            })
           if (url.pathname !== "/api/provider") return
           return json({
             location: { directory },
             data: [
               { id: "opencode", name: "OpenCode", activation: "auto", package: "opencode" },
-              ...(connected
-                ? [{ id: "deepseek", name: "DeepSeek", activation: "enabled", package: "deepseek" }]
+              ...(griphub
+                ? [{ id: "griphub", name: "GripHub", activation: "enabled", package: "griphub" }]
                 : []),
             ],
           })
         },
       })
+      if (griphub) setup.local.model.set({ providerID: "deepseek", modelID: "paid" })
       setup.dialog.replace(() => <DialogModel />)
       await setup.renderOnce()
       const frame = setup.captureCharFrame()
-      expect(frame).not.toContain("Free Model")
-      if (connected) expect(frame).toContain("Paid Model")
+      if (griphub) {
+        expect(frame).not.toContain("Free Model")
+        expect(frame).toContain("Paid Model")
+      } else {
+        expect(frame).toContain("Free Model")
+      }
     })
   },
 )
+
+test("keeps the active free model visible when GripHub hides the free list", async () => {
+  await withFreeModels(undefined, async () => {
+    await using setup = await renderLocal({
+      config: { experimental: { "new-designs": true } },
+      models: [
+        { ...model("free"), providerID: "opencode", name: "Free Model", cost: [freeCost] },
+        { ...model("paid"), providerID: "deepseek", name: "Paid Model" },
+      ],
+      fetch: (url) => {
+        if (url.pathname === "/api/integration")
+          return json({
+            location: { directory },
+            data: [
+              {
+                id: "griphub",
+                name: "GripHub",
+                methods: [{ type: "key", label: "API key" }],
+                connections: [{ type: "credential", id: "cred_gh", label: "GripHub", active: true }],
+              },
+            ],
+          })
+        if (url.pathname !== "/api/provider") return
+        return json({
+          location: { directory },
+          data: [
+            { id: "opencode", name: "OpenCode", activation: "auto", package: "opencode" },
+            { id: "griphub", name: "GripHub", activation: "enabled", package: "griphub" },
+          ],
+        })
+      },
+    })
+    setup.local.model.set({ providerID: "opencode", modelID: "free" })
+    setup.dialog.replace(() => <DialogModel />)
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    expect(frame).toContain("Free Model")
+    expect(frame).toContain("Aktif (disembunyikan dari daftar)")
+    expect(frame).not.toContain("Tidak ada item")
+  })
+})
+
+test("waits for GripHub's catalog after connect instead of saying the list is empty", async () => {
+  await using setup = await renderLocal({
+    config: { experimental: { "new-designs": true } },
+    models: [],
+    fetch: (url) => {
+      if (url.pathname === "/api/integration")
+        return json({
+          location: { directory },
+          data: [
+            {
+              id: "griphub",
+              name: "GripHub",
+              methods: [{ type: "key", label: "API key" }],
+              connections: [{ type: "credential", id: "cred_gh", label: "GripHub", active: true }],
+            },
+          ],
+        })
+      if (url.pathname === "/api/provider")
+        return json({ location: { directory }, data: [griphubProvider] })
+    },
+  })
+  setup.dialog.replace(() => <DialogModel integrationID="griphub" />)
+  await setup.renderOnce()
+  const frame = setup.captureCharFrame()
+  expect(frame).toContain("Menunggu katalog GripHub…")
+  expect(frame).toContain("Coba lagi")
+  expect(frame).toContain("Kembali ke /connect")
+  expect(frame).toContain("Katalog GripHub belum tersedia")
+  expect(frame).not.toContain("Tidak ada item")
+})
 
 test("shows OpenCode's free models when GRIPHUB_SHOW_FREE_MODELS opts them in", async () => {
   await withFreeModels("1", async () => {
     await using setup = await renderLocal({
       config: { experimental: { "new-designs": true } },
-      models: [{ ...model("free"), providerID: "opencode", name: "Free Model", cost: [freeCost] }],
+      models: [
+        { ...model("free"), providerID: "opencode", name: "Free Model", cost: [freeCost] },
+        { ...model("paid"), providerID: "deepseek", name: "Paid Model" },
+      ],
       fetch: (url) => {
+        if (url.pathname === "/api/integration")
+          return json({
+            location: { directory },
+            data: [
+              {
+                id: "griphub",
+                name: "GripHub",
+                methods: [{ type: "key", label: "API key" }],
+                connections: [{ type: "credential", id: "cred_gh", label: "GripHub", active: true }],
+              },
+            ],
+          })
         if (url.pathname !== "/api/provider") return
         return json({
           location: { directory },
-          data: [{ id: "opencode", name: "OpenCode", activation: "auto", package: "opencode" }],
+          data: [
+            { id: "opencode", name: "OpenCode", activation: "auto", package: "opencode" },
+            { id: "griphub", name: "GripHub", activation: "enabled", package: "griphub" },
+          ],
         })
       },
     })
+    setup.local.model.set({ providerID: "deepseek", modelID: "paid" })
     setup.dialog.replace(() => <DialogModel />)
     await setup.renderOnce()
     const frame = setup.captureCharFrame()
-    expect(frame).toContain("Model gratis")
     expect(frame).toContain("Free Model")
   })
 })
@@ -488,6 +620,6 @@ test("searches griphub models by murah and gratis keywords", async () => {
     await setup.mockInput.typeText("murah")
     const frame = await setup.waitForFrame((frame) => frame.includes("Hemat") && !frame.includes("Mahal"))
     expect(frame).toContain("Hemat")
-    expect(frame).toContain("Free")
+    expect(frame).toContain("Gratis")
   })
 })

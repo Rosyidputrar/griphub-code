@@ -74,8 +74,22 @@ function signedOut(url: URL) {
   return json({ location: { directory }, data: null })
 }
 
+const griphubIntegration = {
+  id: "griphub",
+  name: "GripHub",
+  methods: [{ type: "key", label: "API key" }],
+  connections: [{ type: "credential", id: "cred_gh", label: "GripHub", active: true }],
+}
+
+// The `/usage` branch follows the stored GripHub connection, even while its model catalog is still empty.
+function griphubConnected(url: URL) {
+  if (url.pathname === "/api/integration")
+    return json({ location: { directory }, data: [griphubIntegration] })
+  return signedOut(url)
+}
+
 test("renders GripHub balance, expiry and floor requests instead of a Console login", async () => {
-  await using setup = await renderLocal({ models: [griphub], fetch: signedOut })
+  await using setup = await renderLocal({ models: [griphub], fetch: griphubConnected })
   setup.resize(80, 30)
   setup.route.navigate({ type: "session", sessionID: "ses_1" })
   setup.dialog.replace(() => <DialogUsage snapshot={snapshot({ stale: true, requests: [floorRequest, volumeRequest] })} />)
@@ -99,7 +113,7 @@ test("renders GripHub balance, expiry and floor requests instead of a Console lo
 })
 
 test("shows a live balance without the stale label", async () => {
-  await using setup = await renderLocal({ models: [griphub], fetch: signedOut })
+  await using setup = await renderLocal({ models: [griphub], fetch: griphubConnected })
   setup.dialog.replace(() => <DialogUsage snapshot={snapshot({ stale: false, requests: [volumeRequest] })} />)
   await until(async () => {
     await setup.renderOnce()
@@ -125,7 +139,7 @@ test("banners a rejected key with the reading age and reserved credits", async (
     reserved: 0.6,
     available: 45.44,
   }
-  await using setup = await renderLocal({ models: [griphub], fetch: signedOut })
+  await using setup = await renderLocal({ models: [griphub], fetch: griphubConnected })
   setup.resize(80, 30)
   setup.dialog.replace(() => <DialogUsage snapshot={rejected} />)
   await until(async () => {
@@ -146,7 +160,7 @@ test("names an unreachable portal and its retry state", async () => {
     ...base,
     status: { state: "network", at: new Date().toISOString(), retryAfterMs: 30_000 },
   }
-  await using setup = await renderLocal({ models: [griphub], fetch: signedOut })
+  await using setup = await renderLocal({ models: [griphub], fetch: griphubConnected })
   setup.dialog.replace(() => <DialogUsage snapshot={offline} />)
   await until(async () => {
     await setup.renderOnce()
@@ -159,7 +173,7 @@ test("names an unreachable portal and its retry state", async () => {
 })
 
 test("renders without billing data", async () => {
-  await using setup = await renderLocal({ models: [griphub], fetch: signedOut })
+  await using setup = await renderLocal({ models: [griphub], fetch: griphubConnected })
   setup.dialog.replace(() => <DialogUsage snapshot={snapshot({ stale: false })} />)
   await until(async () => {
     await setup.renderOnce()
@@ -172,7 +186,7 @@ test("renders without billing data", async () => {
 })
 
 test("keeps 40 columns from overflowing", async () => {
-  await using setup = await renderLocal({ models: [griphub], fetch: signedOut })
+  await using setup = await renderLocal({ models: [griphub], fetch: griphubConnected })
   setup.resize(40, 30)
   const long = { ...volumeRequest, model: "very-long-model-name-for-narrow" }
   setup.dialog.replace(() => <DialogUsage snapshot={snapshot({ stale: true, requests: [long, floorRequest] })} />)
@@ -188,6 +202,17 @@ test("keeps 40 columns from overflowing", async () => {
   // The dialog insets leave 30 cells for a row at a 40-column terminal.
   expect(stringWidth(requestRow(long, 30).text)).toBeLessThanOrEqual(30)
   expect(stringWidth(requestRow(floorRequest, 30).text)).toBeLessThanOrEqual(30)
+})
+
+test("prepares GripHub's catalog when the credential exists but no models arrived", async () => {
+  await using setup = await renderLocal({ models: [], fetch: griphubConnected })
+  setup.dialog.replace(() => <DialogUsage />)
+  const frame = await setup.waitForFrame((frame) => frame.includes("Menyiapkan katalog GripHub…"))
+
+  expect(frame).toContain("Pemakaian GripHub")
+  expect(frame).toContain("Coba lagi")
+  expect(frame).toContain("Kembali ke /connect")
+  expect(frame).not.toContain("Masuk ke OpenCode Console")
 })
 
 test("keeps the Console usage flow for non-GripHub workspaces", async () => {
