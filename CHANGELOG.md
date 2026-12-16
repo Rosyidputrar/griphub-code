@@ -54,6 +54,19 @@ Tema brand menjadi default dan biaya ditampilkan dalam Rupiah.
 - Memakai peran warna brand untuk status dan uang.
 - Memakai perintah `griphub` dan menampilkan biaya dalam Rupiah.
 
+## 0.3.7 — 2026-12-16
+
+Sepuluh temuan Medium yang paling terasa.
+
+- **Reservasi saldo**: setiap step GripHub memesan floor-nya; step paralel tidak lagi lolos gate dengan saldo yang sama. Snapshot menampilkan `reserved`/`available`.
+- **Status portal**: `auth`/`network`/`cloudflare`/`timeout` dibedakan; Home menampilkan `key ditolak — /connect`, `portal tidak terjangkau`, atau `portal memblokir permintaan` alih-alih loading tanpa akhir.
+- **Redaksi**: key `/connect` dari credential DB ikut diredaksi, termasuk key lama.
+- **404/saldo**: error 402 kini menampilkan sisa kredit, floor model, aksi `/usage`, `/models`, dan tautan top-up portal.
+- **Picker**: badge `down`, `diskon X%`, `vision`, `tools`, `image`; pencarian kapabilitas (`vision`, `gambar`, `murah`, `gratis`).
+- **Akun**: grup `Akun tersimpan` vs `Dari environment`, status `aktif`/`ganti akun`/`env`, aksi keluar yang jelas; key penuh tidak ditampilkan.
+- **Copy sesi**: upsell OpenCode Go dihapus; `Berpikir`/`Selesai berpikir`/`Mencoba lagi`; palette, `/help`, session list, dan agent picker berbahasa Indonesia.
+- **Kredit**: expiry (`hangus 19 Des`) + diskon di Home/`/usage`, peringatan H-7/H-3 sekali per tanggal, umur saldo (`8 dtk lalu`), dan status error di `/usage`.
+
 ## 0.3.6 — 2026-12-15
 
 Billing live, tampilan kredit, dan koneksi GripHub.
