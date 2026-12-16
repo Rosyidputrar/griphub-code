@@ -61,7 +61,7 @@ Sepuluh temuan Medium yang paling terasa.
 - **Reservasi saldo**: setiap step GripHub memesan floor-nya; step paralel tidak lagi lolos gate dengan saldo yang sama. Snapshot menampilkan `reserved`/`available`.
 - **Status portal**: `auth`/`network`/`cloudflare`/`timeout` dibedakan; Home menampilkan `key ditolak — /connect`, `portal tidak terjangkau`, atau `portal memblokir permintaan` alih-alih loading tanpa akhir.
 - **Redaksi**: key `/connect` dari credential DB ikut diredaksi, termasuk key lama.
-- **404/saldo**: error 402 kini menampilkan sisa kredit, floor model, aksi `/usage`, `/models`, dan tautan top-up portal.
+- **402/saldo**: error 402 kini menampilkan sisa kredit, floor model, aksi `/usage`, `/models`, dan tautan top-up portal.
 - **Picker**: badge `down`, `diskon X%`, `vision`, `tools`, `image`; pencarian kapabilitas (`vision`, `gambar`, `murah`, `gratis`).
 - **Akun**: grup `Akun tersimpan` vs `Dari environment`, status `aktif`/`ganti akun`/`env`, aksi keluar yang jelas; key penuh tidak ditampilkan.
 - **Copy sesi**: upsell OpenCode Go dihapus; `Berpikir`/`Selesai berpikir`/`Mencoba lagi`; palette, `/help`, session list, dan agent picker berbahasa Indonesia.
