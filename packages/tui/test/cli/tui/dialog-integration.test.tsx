@@ -25,12 +25,16 @@ test("renders account management with an uncategorized add row and marks the act
     const frame = fixture.app.captureCharFrame()
     const lines = frame.split("\n")
 
-    expect(frame.indexOf("Add account")).toBeLessThan(frame.indexOf("Connected accounts"))
-    expect(frame.indexOf("Connected accounts")).toBeLessThan(frame.indexOf("Personal"))
+    expect(frame.indexOf("Tambah akun")).toBeLessThan(frame.indexOf("Akun tersimpan"))
+    expect(frame.indexOf("Akun tersimpan")).toBeLessThan(frame.indexOf("Personal"))
     expect(frame.indexOf("Personal")).toBeLessThan(frame.indexOf("Work"))
+    // The detected environment key is listed after the stored accounts, named by its variable and marked "env".
+    expect(frame.indexOf("Work")).toBeLessThan(frame.indexOf("Dari environment"))
+    expect(frame.indexOf("Dari environment")).toBeLessThan(frame.indexOf("$OPENAI_API_KEY"))
+    const envLine = lines.find((line) => line.includes("$OPENAI_API_KEY"))
+    expect(envLine).toContain("env")
     expect(lines.find((line) => line.includes("Personal"))).toContain("\u25cf")
     expect(lines.find((line) => line.includes("Work"))).not.toContain("\u25cf")
-    expect(frame).not.toContain("OPENAI_API_KEY")
   } finally {
     fixture.app.renderer.destroy()
   }
@@ -41,7 +45,7 @@ test("opens the key connection prompt from the initially focused add account row
 
   try {
     fixture.app.mockInput.pressEnter()
-    await fixture.app.waitForFrame((frame) => frame.includes("API key") && !frame.includes("Connected accounts"))
+    await fixture.app.waitForFrame((frame) => frame.includes("API key") && !frame.includes("Akun tersimpan"))
 
     expect(fixture.requests).toEqual([])
   } finally {
@@ -178,6 +182,9 @@ test("saves a GripHub key, waits for its catalog, and filters the picker to Grip
     fixture.app.mockInput.pressEnter()
 
     await fixture.app.waitForFrame((frame) => frame.includes("Key disimpan. Menunggu katalog GripHub…"))
+    // The key never reaches the toast or the dialog's copy, only the request body.
+    const toastLine = fixture.app.captureCharFrame().split("\n").find((line) => line.includes("Key disimpan"))
+    expect(toastLine).not.toContain("gh-key")
     expect(fixture.requests).toEqual([
       { method: "POST", path: "/api/integration/griphub/connect/key", body: { key: "gh-key" } },
     ])
@@ -199,7 +206,7 @@ test("switches the selected account with enter and keeps the reactive account ma
 
     await fixture.app.waitForFrame((frame) => {
       const line = frame.split("\n").find((entry) => entry.includes("Work"))
-      return frame.includes("Connected accounts") && line?.includes("\u25cf") === true
+      return frame.includes("Akun tersimpan") && line?.includes("\u25cf") === true
     })
 
     expect(fixture.requests).toEqual([{ method: "POST", path: "/api/credential/cred_work/activate" }])
@@ -229,6 +236,22 @@ test("does not refetch when selecting the already-active account", async () => {
   }
 })
 
+test("offers keluar for stored accounts and no account actions on an environment row", async () => {
+  const fixture = await renderIntegration()
+
+  try {
+    fixture.app.mockInput.pressArrow("down")
+    const frame = await fixture.app.waitForFrame((frame) => frame.includes("keluar") && frame.includes("ganti nama"))
+    expect(frame).toContain("Personal")
+
+    fixture.app.mockInput.pressArrow("down")
+    fixture.app.mockInput.pressArrow("down")
+    await fixture.app.waitForFrame((frame) => !frame.includes("keluar") && !frame.includes("ganti nama"))
+  } finally {
+    fixture.app.renderer.destroy()
+  }
+})
+
 test("renames the selected account through a prefilled prompt and reopens the account manager", async () => {
   const fixture = await renderIntegration()
 
@@ -244,7 +267,7 @@ test("renames the selected account through a prefilled prompt and reopens the ac
 
     await fixture.app.mockInput.typeText(" Account")
     fixture.app.mockInput.pressEnter()
-    await fixture.app.waitForFrame((frame) => frame.includes("Connected accounts") && frame.includes("Work Account"))
+    await fixture.app.waitForFrame((frame) => frame.includes("Akun tersimpan") && frame.includes("Work Account"))
 
     expect(fixture.requests).toEqual([
       { method: "PATCH", path: "/api/credential/cred_work", body: { label: "Work Account" } },
@@ -266,7 +289,7 @@ test("requires delete confirmation and preserves the account manager when anothe
     expect(fixture.requests).toEqual([])
 
     fixture.app.mockInput.pressKey("d", { ctrl: true })
-    await fixture.app.waitForFrame((frame) => frame.includes("Connected accounts") && !frame.includes("Work"))
+    await fixture.app.waitForFrame((frame) => frame.includes("Akun tersimpan") && !frame.includes("Work"))
 
     expect(fixture.requests).toEqual([{ method: "DELETE", path: "/api/credential/cred_work" }])
     expect(fixture.accounts).toEqual([{ type: "credential", method: "key", id: "cred_personal", label: "Personal" }])
@@ -274,7 +297,7 @@ test("requires delete confirmation and preserves the account manager when anothe
     await fixture.app.waitFor(() => fixture.reads.model > 0 && fixture.reads.provider > 0)
     expect(fixture.reads.model).toBeGreaterThan(0)
     expect(fixture.reads.provider).toBeGreaterThan(0)
-    expect(fixture.app.captureCharFrame()).toContain("Add account")
+    expect(fixture.app.captureCharFrame()).toContain("Tambah akun")
     expect(fixture.app.captureCharFrame()).toContain("Personal")
   } finally {
     fixture.app.renderer.destroy()
@@ -294,14 +317,14 @@ test("offers neither another account nor a rename for an identity's sign-in", as
 
   try {
     const frame = fixture.app.captureCharFrame()
-    expect(frame).not.toContain("Add account")
+    expect(frame).not.toContain("Tambah akun")
     expect(frame).toContain("alice@acme.test · Acme SSO")
-    expect(frame).toContain("delete")
-    expect(frame).not.toContain("rename")
+    expect(frame).toContain("keluar")
+    expect(frame).not.toContain("ganti nama")
 
     fixture.app.mockInput.pressKey("r", { ctrl: true })
     await fixture.app.renderOnce()
-    expect(fixture.app.captureCharFrame()).not.toContain("Rename account")
+    expect(fixture.app.captureCharFrame()).not.toContain("Ganti nama akun")
     expect(fixture.requests).toEqual([])
   } finally {
     fixture.app.renderer.destroy()
@@ -313,11 +336,11 @@ test("says that removing an identity's shared sign-in signs out everywhere", asy
 
   try {
     fixture.app.mockInput.pressKey("d", { ctrl: true })
-    await fixture.app.waitForFrame((frame) => frame.includes("again to sign out of Acme SSO"))
+    await fixture.app.waitForFrame((frame) => frame.includes("lagi untuk keluar dari Acme SSO"))
     expect(fixture.requests).toEqual([])
 
     fixture.app.mockInput.pressKey("d", { ctrl: true })
-    await fixture.app.waitForFrame((frame) => frame.includes("Signed out of Acme SSO everywhere"))
+    await fixture.app.waitForFrame((frame) => frame.includes("Keluar dari Acme SSO di semua akun"))
     expect(fixture.requests).toEqual([{ method: "DELETE", path: "/api/credential/cred_acme" }])
   } finally {
     fixture.app.renderer.destroy()
@@ -344,7 +367,7 @@ test("disconnecting the last GripHub key closes the manager and refreshes models
     expect(fixture.requests).toEqual([{ method: "DELETE", path: "/api/credential/cred_grip" }])
     expect(fixture.reads.model).toBeGreaterThan(0)
     expect(fixture.reads.provider).toBeGreaterThan(0)
-    expect(fixture.app.captureCharFrame()).not.toContain("Connected accounts")
+    expect(fixture.app.captureCharFrame()).not.toContain("Akun tersimpan")
   } finally {
     fixture.app.renderer.destroy()
   }
@@ -357,7 +380,7 @@ test("renames the account label rather than its delete-confirmation message", as
     fixture.app.mockInput.pressArrow("down")
     fixture.app.mockInput.pressArrow("down")
     fixture.app.mockInput.pressKey("d", { ctrl: true })
-    await fixture.app.waitForFrame((frame) => frame.includes("again to confirm"))
+    await fixture.app.waitForFrame((frame) => frame.includes("lagi untuk keluar"))
 
     fixture.app.mockInput.pressKey("r", { ctrl: true })
     await fixture.app.waitFor(() => fixture.app.renderer.currentFocusedEditor instanceof TextareaRenderable)
@@ -394,8 +417,8 @@ test("hides account rename and delete actions while the add account row is selec
   const fixture = await renderIntegration()
 
   try {
-    expect(fixture.app.captureCharFrame()).not.toContain("rename")
-    expect(fixture.app.captureCharFrame()).not.toContain("delete")
+    expect(fixture.app.captureCharFrame()).not.toContain("ganti nama")
+    expect(fixture.app.captureCharFrame()).not.toContain("keluar")
 
     fixture.app.mockInput.pressKey("r", { ctrl: true })
     fixture.app.mockInput.pressKey("d", { ctrl: true })
@@ -403,13 +426,13 @@ test("hides account rename and delete actions while the add account row is selec
 
     expect(fixture.requests).toEqual([])
     expect(fixture.app.renderer.currentFocusedEditor).toBeInstanceOf(InputRenderable)
-    expect(fixture.app.captureCharFrame()).toContain("Connected accounts")
+    expect(fixture.app.captureCharFrame()).toContain("Akun tersimpan")
 
     fixture.app.mockInput.pressArrow("down")
-    await fixture.app.waitForFrame((frame) => frame.includes("rename") && frame.includes("delete"))
+    await fixture.app.waitForFrame((frame) => frame.includes("ganti nama") && frame.includes("keluar"))
 
     fixture.app.mockInput.pressArrow("up")
-    await fixture.app.waitForFrame((frame) => !frame.includes("rename") && !frame.includes("delete"))
+    await fixture.app.waitForFrame((frame) => !frame.includes("ganti nama") && !frame.includes("keluar"))
   } finally {
     fixture.app.renderer.destroy()
   }
@@ -478,7 +501,7 @@ test("lists Claude Agent's account and sign-in under Anthropic", async () => {
   await fixture.app.mockInput.typeText("claude")
   await fixture.app.waitForFrame((frame) => !frame.includes("OpenAI"))
   fixture.app.mockInput.pressEnter()
-  const accounts = await fixture.app.waitForFrame((frame) => frame.includes("Connected accounts"))
+  const accounts = await fixture.app.waitForFrame((frame) => frame.includes("Akun tersimpan"))
   expect(accounts.split("\n").find((line) => line.includes("Claude Agent"))).toContain("\u25cf")
 
   fixture.app.mockInput.pressEnter()
@@ -738,7 +761,7 @@ async function renderIntegration(
   // An identity's sign-in leaves nothing to add.
   const adds = !accounts.some((account) => account.experimental?.identity)
   await app.waitForFrame(
-    (frame) => frame.includes("Add account") === adds && accounts.every((account) => frame.includes(account.label)),
+    (frame) => frame.includes("Tambah akun") === adds && accounts.every((account) => frame.includes(account.label)),
   )
   await app.waitFor(() => app.renderer.currentFocusedEditor instanceof InputRenderable)
 

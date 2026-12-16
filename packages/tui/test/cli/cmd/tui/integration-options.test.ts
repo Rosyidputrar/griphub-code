@@ -116,7 +116,7 @@ describe("credentialConnections", () => {
 })
 
 describe("connectionSummary", () => {
-  test("counts several connections", () => {
+  test("counts several connections and names an environment source", () => {
     expect(
       connectionSummary(
         integration({
@@ -128,6 +128,20 @@ describe("connectionSummary", () => {
           ],
         }),
       ),
-    ).toBe("2 connections")
+    ).toBe("2 koneksi")
+    expect(
+      connectionSummary(
+        integration({ id: "example", name: "Example", connections: [{ type: "env", name: "EXAMPLE_KEY" }] }),
+      ),
+    ).toBe("EXAMPLE_KEY (env)")
+    expect(
+      connectionSummary(
+        integration({
+          id: "example",
+          name: "Example",
+          connections: [{ type: "credential", method: "key", id: "cred_1", label: "Work" }],
+        }),
+      ),
+    ).toBe("Work")
   })
 })

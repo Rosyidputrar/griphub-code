@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test"
+import { InputRenderable } from "@opentui/core"
 import { ManualClock } from "@opentui/core/testing"
+import type { ModelInfo } from "@opencode/client"
+import { Global } from "@opencode/util/global"
 import { DialogModel, openAfterSignIn } from "../../src/component/dialog-model"
+import type { Snapshot } from "../../src/griphub-usage"
+import { Locale } from "../../src/util/locale"
 import { model, renderLocal } from "../fixture/local"
+import { tmpdir } from "../fixture/fixture"
 import { directory, json } from "../fixture/tui-client"
 import { until } from "../fixture/turn"
 
@@ -350,4 +356,138 @@ test("selects Gemini 4 Hydrogen at high right after a Google AI plan sign-in", a
   expect(setup.local.model.current()).toEqual({ providerID: "google-ai-plan", modelID: "gemini-4-hydrogen" })
   expect(setup.local.model.variant.current()).toBe("high")
   expect(setup.dialog.stack).toHaveLength(0)
+})
+
+const griphubProvider = {
+  id: "griphub",
+  name: "GripHub",
+  activation: "enabled",
+  package: "griphub",
+}
+
+function griphubModel(id: string, name: string, capabilities: Partial<ModelInfo["capabilities"]> = {}): ModelInfo {
+  return {
+    ...model(id),
+    providerID: "griphub",
+    name,
+    capabilities: {
+      input: ["text", "image"],
+      output: ["image"],
+      tools: true,
+      ...capabilities,
+    },
+  }
+}
+
+function usageSnapshot(models: Snapshot["models"], discountRate: number | null = null): Snapshot {
+  return {
+    updatedAt: new Date().toISOString(),
+    balanceAt: null,
+    balance: 100,
+    discountRate,
+    creditExpiresAt: null,
+    models,
+  }
+}
+
+// The picker reads the process-wide usage.json, so point the data path at a snapshot for the run.
+async function withUsage<T>(snapshot: Snapshot, run: () => Promise<T>) {
+  await using data = await tmpdir()
+  await Bun.write(`${data.path}/usage.json`, JSON.stringify(snapshot))
+  const previous = Global.Path.data
+  Global.Path.data = data.path
+  try {
+    return await run()
+  } finally {
+    Global.Path.data = previous
+  }
+}
+
+async function griphubPicker(models: ModelInfo[], width = 100) {
+  return renderLocal({
+    width,
+    height: width === 40 ? 24 : 30,
+    config: { experimental: { "new-designs": true } },
+    models,
+    fetch: (url) => {
+      if (url.pathname === "/api/provider") return json({ location: { directory }, data: [griphubProvider] })
+    },
+  })
+}
+
+test("shows down, diskon, vision, tools and image badges on a griphub model", async () => {
+  const snapshot = usageSnapshot(
+    [{ id: "glm-5.4", healthy: false, creditsPerMillion: 4, floorCredits: 0.01 }],
+    0.03,
+  )
+  await withUsage(snapshot, async () => {
+    await using setup = await griphubPicker([griphubModel("glm-5.4", "GLM 5.4")])
+    setup.dialog.replace(() => <DialogModel />)
+    await setup.renderOnce()
+    const frame = await setup.waitForFrame((frame) => frame.includes("down"))
+    expect(frame).toContain("Rp1.200/M · min Rp3")
+    expect(frame).toContain("down")
+    expect(frame).toContain("diskon 3%")
+    expect(frame).toContain("vision")
+    expect(frame).toContain("tools")
+    expect(frame).toContain("image")
+  })
+})
+
+test("keeps the down badge and truncates the rest on a 40 column terminal", async () => {
+  const snapshot = usageSnapshot(
+    [{ id: "glm-5.4", healthy: false, creditsPerMillion: 4, floorCredits: 0.01 }],
+    0.03,
+  )
+  await withUsage(snapshot, async () => {
+    await using setup = await griphubPicker([griphubModel("glm-5.4", "GLM 5.4")], 40)
+    setup.dialog.replace(() => <DialogModel />)
+    await setup.renderOnce()
+    const frame = await setup.waitForFrame((frame) => frame.includes("down"))
+    const price = frame.split("\n").find((line) => line.includes("Rp1.200/M"))
+    expect(price).toContain("min Rp3")
+    expect(price).toContain("down")
+    // Priority order: down keeps its row, the discount and capabilities truncate instead of overflowing.
+    expect(price).not.toContain("vision")
+    for (const line of frame.split("\n")) expect(Locale.takeWidth(line, 40)).toBe(line)
+  })
+})
+
+test("searches griphub models by capability and price keywords", async () => {
+  const snapshot = usageSnapshot([
+    { id: "eye", healthy: true, creditsPerMillion: 4, floorCredits: null },
+    { id: "stone", healthy: true, creditsPerMillion: 4, floorCredits: null },
+  ])
+  await withUsage(snapshot, async () => {
+    await using setup = await griphubPicker([
+      griphubModel("eye", "Eye"),
+      griphubModel("stone", "Stone", { input: ["text"], output: ["text"] }),
+    ])
+    setup.dialog.replace(() => <DialogModel />)
+    await setup.waitForFrame((frame) => frame.includes("Eye") && frame.includes("Stone"))
+    await until(() => setup.renderer.currentFocusedRenderable instanceof InputRenderable)
+    await setup.mockInput.typeText("vision")
+    const frame = await setup.waitForFrame((frame) => frame.includes("Eye") && !frame.includes("Stone"))
+    expect(frame).toContain("Eye")
+  })
+})
+
+test("searches griphub models by murah and gratis keywords", async () => {
+  const snapshot = usageSnapshot([
+    { id: "hemat", healthy: true, creditsPerMillion: 0, floorCredits: null },
+    { id: "mahal", healthy: true, creditsPerMillion: 4, floorCredits: null },
+  ])
+  await withUsage(snapshot, async () => {
+    await using setup = await griphubPicker([
+      griphubModel("hemat", "Hemat", { input: ["text"], output: ["text"] }),
+      griphubModel("mahal", "Mahal", { input: ["text"], output: ["text"] }),
+    ])
+    setup.dialog.replace(() => <DialogModel />)
+    await setup.waitForFrame((frame) => frame.includes("Hemat") && frame.includes("Mahal"))
+    await until(() => setup.renderer.currentFocusedRenderable instanceof InputRenderable)
+    await setup.mockInput.typeText("murah")
+    const frame = await setup.waitForFrame((frame) => frame.includes("Hemat") && !frame.includes("Mahal"))
+    expect(frame).toContain("Hemat")
+    expect(frame).toContain("Free")
+  })
 })

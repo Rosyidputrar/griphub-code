@@ -118,10 +118,10 @@ export function credentialConnections(integration: IntegrationInfo) {
 // A count keeps several long labels from squeezing the integration name off the row.
 export function connectionSummary(integration: Pick<IntegrationInfo, "connections">) {
   const connections = integration.connections
-  if (connections.length > 1) return `${connections.length} connections`
+  if (connections.length > 1) return `${connections.length} koneksi`
   const connection = connections[0]
   if (!connection) return ""
-  return connection.type === "credential" ? connection.label : `$${connection.name}`
+  return connection.type === "credential" ? connection.label : `${connection.name} (env)`
 }
 
 export function DialogIntegration(
@@ -216,7 +216,6 @@ function manageConnections(
     const toast = useToast()
     const theme = useTheme().surface("dialog")
     const shortcuts = Keymap.useShortcuts()
-    const newDesigns = useNewDesigns()
     const [deleting, setDeleting] = createSignal<string>()
     const integration = members[0]
     const current = createMemo(() => {
@@ -226,6 +225,16 @@ function manageConnections(
     const credentials = createMemo(() =>
       current().flatMap((member) => credentialConnections(member).map((connection) => ({ member, connection }))),
     )
+    // Environment keys are detected, not stored: they are listed so the source of a connection is never a guess,
+    // but they cannot be renamed, signed out or activated here.
+    const environment = createMemo(() =>
+      current().flatMap((member) =>
+        member.connections
+          .filter((connection): connection is Extract<ConnectionInfo, { type: "env" }> => connection.type === "env")
+          .map((connection) => ({ member, connection })),
+      ),
+    )
+    const isEnvironment = (value: string | undefined) => value?.startsWith("env:") === true
     // Each member has its own active account: an API key and a Claude Agent login are both in use.
     const active = createMemo(() =>
       current().flatMap((member) =>
@@ -256,7 +265,7 @@ function manageConnections(
           ...(adding()
             ? [
                 {
-                  title: "Add account",
+                  title: "Tambah akun",
                   value: "add",
                   onSelect: () => selectMethod(integration, choices, location, dialog, onConnected),
                 },
@@ -269,18 +278,20 @@ function manageConnections(
             )
             .map(({ member, connection }) => {
               const confirming = deleting() === connection.id
+              const isActive = active().includes(connection.id)
               return {
                 // A shared identity's sign-in belongs to every provider and MCP server that uses it.
                 title: confirming
                   ? connection.experimental?.identity
-                    ? `Press ${shortcuts.get("dialog.integration.delete")} again to sign out of ${connection.experimental.identity}`
-                    : `Press ${shortcuts.get("dialog.integration.delete")} again to confirm`
-                  : connection.label,
+                    ? `Tekan ${shortcuts.get("dialog.integration.delete")} lagi untuk keluar dari ${connection.experimental.identity}`
+                    : `Tekan ${shortcuts.get("dialog.integration.delete")} lagi untuk keluar`
+                  : connection.label || "API key tersimpan",
                 value: connection.id,
-                footer: connection.status ? "Sign in required →" : undefined,
+                // The account group names the source; the footer says what Enter does, or that this account is in use.
+                footer: connection.status ? "masuk →" : isActive ? "aktif" : "ganti akun",
                 footerColor: connection.status ? theme.text.feedback.warning.base : undefined,
-                category: "Connected accounts",
-                current: active().includes(connection.id),
+                category: "Akun tersimpan",
+                current: isActive,
                 bg: confirming ? theme.background.action.destructive.focused : undefined,
                 fg: confirming ? theme.text.action.destructive.focused : undefined,
                 onSelect: () => {
@@ -293,23 +304,31 @@ function manageConnections(
                       dialog,
                       onConnected,
                     )
-                  if (active().includes(connection.id)) return
+                  if (isActive) return
                   void client.api.credential.activate({ credentialID: connection.id }).catch(toast.error)
                 },
               }
             }),
+          ...environment().map(({ member, connection }) => ({
+            title: `$${connection.name}`,
+            value: `env:${member.id}:${connection.name}`,
+            footer: "env",
+            category: "Dari environment",
+            onSelect: () => {},
+          })),
         ]}
         actions={[
           {
             command: "dialog.integration.rename",
-            title: "rename",
-            hidden: selected() === "add" || identity(selected()) !== undefined,
-            disabled: (option) => !option || option.value === "add" || identity(option.value) !== undefined,
+            title: "ganti nama",
+            hidden: selected() === "add" || isEnvironment(selected()) || identity(selected()) !== undefined,
+            disabled: (option) =>
+              !option || option.value === "add" || isEnvironment(option.value) || identity(option.value) !== undefined,
             onTrigger: (option) => {
               dialog.replace(() => (
                 <DialogPrompt
-                  title="Rename account"
-                  placeholder="Account name"
+                  title="Ganti nama akun"
+                  placeholder="Nama akun"
                   value={credentials().find((item) => item.connection.id === option.value)?.connection.label}
                   onConfirm={(value) => {
                     const label = value.trim()
@@ -325,9 +344,9 @@ function manageConnections(
           },
           {
             command: "dialog.integration.delete",
-            title: newDesigns() ? "remove account" : "delete",
-            hidden: selected() === "add",
-            disabled: (option) => !option || option.value === "add",
+            title: "keluar",
+            hidden: selected() === "add" || isEnvironment(selected()),
+            disabled: (option) => !option || option.value === "add" || isEnvironment(option.value),
             onTrigger: (option) => {
               if (deleting() !== option.value) return setDeleting(option.value)
               const final = credentials().length === 1
@@ -346,8 +365,8 @@ function manageConnections(
                       integration.id === "griphub"
                         ? "GripHub diputuskan"
                         : signedOut
-                          ? `Signed out of ${signedOut} everywhere`
-                          : `Disconnected ${integration.name}`,
+                          ? `Keluar dari ${signedOut} di semua akun`
+                          : `Keluar dari ${integration.name}`,
                   })
                   dialog.clear()
                 })

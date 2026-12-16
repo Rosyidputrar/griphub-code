@@ -14,7 +14,15 @@ import { useLocation } from "../context/location"
 import { useNewDesigns } from "../config"
 import { read, type Snapshot } from "../griphub-usage"
 import { DialogFreeModels, isHiddenFreeOpenCodeModel } from "./dialog-model-free"
-import { FavoriteMarker, ModelDetail, isFreeModel, prioritizeFavorites, sortModelOptions } from "./model-options"
+import {
+  FavoriteMarker,
+  ModelDetail,
+  isFreeModel,
+  modelBadges,
+  modelSearchWords,
+  prioritizeFavorites,
+  sortModelOptions,
+} from "./model-options"
 import { Spinner } from "./spinner"
 
 const signInDefaults = new Map([["google-ai-plan", { modelID: "gemini-4-hydrogen", variant: "high" }]])
@@ -93,14 +101,34 @@ function DialogConnectedModels(props: {
   const detailFor = (model: ModelInfo) => {
     if (model.providerID !== "griphub") return undefined
     return () => {
-      const entry = usage()?.models.find((item) => item.id === model.id)
+      const snapshot = usage()
+      const entry = snapshot?.models.find((item) => item.id === model.id)
       return (
         <ModelDetail
           model={model}
           price={entry ? { creditsPerMillion: entry.creditsPerMillion, floorCredits: entry.floorCredits } : undefined}
+          badges={modelBadges({
+            model,
+            healthy: entry?.healthy,
+            discountRate: snapshot?.discountRate,
+            creditsPerMillion: entry?.creditsPerMillion,
+          })}
         />
       )
     }
+  }
+  // The badges are also searchable, so "vision", "gambar", "murah" or "down" find the same facts they show.
+  const searchText = (model: ModelInfo) => {
+    if (model.providerID !== "griphub") return undefined
+    const snapshot = usage()
+    const entry = snapshot?.models.find((item) => item.id === model.id)
+    const words = modelSearchWords({
+      model,
+      healthy: entry?.healthy,
+      discountRate: snapshot?.discountRate,
+      creditsPerMillion: entry?.creditsPerMillion,
+    })
+    return words || undefined
   }
   // Under new designs, favoriting does not reorder the list until the dialog is reopened.
   const favoritesAtOpen = [...local.model.favorite()]
@@ -166,6 +194,7 @@ function DialogConnectedModels(props: {
             footer: trailing(model, favorite),
             // Search results name the provider inline. The trailing slot keeps the favorite marker instead of
             // falling back to the provider name.
+            searchText: searchText(model),
             searchDescription: newDesigns() ? (provider?.name ?? model.providerID) : undefined,
             searchFooter: newDesigns() ? (trailing(model, favorite) ?? "") : undefined,
             detail: detailFor(model),
@@ -184,7 +213,7 @@ function DialogConnectedModels(props: {
     if (needle)
       return prioritizeFavorites(
         sortModelOptions(
-          fuzzysort.go(needle, modelOptions(), { keys: ["title", "category"] }).map((item) => item.obj),
+          fuzzysort.go(needle, modelOptions(), { keys: ["title", "category", "searchText"] }).map((item) => item.obj),
           false,
         ),
         favoritePriority,
