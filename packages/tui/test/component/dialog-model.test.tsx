@@ -582,6 +582,9 @@ test("keeps the down badge and truncates the rest on a 40 column terminal", asyn
     // Priority order: down keeps its row, the discount and capabilities truncate instead of overflowing.
     expect(price).not.toContain("vision")
     for (const line of frame.split("\n")) expect(Locale.takeWidth(line, 40)).toBe(line)
+    // The action keeps its shortcut in the same block, so the footer never wraps it onto another row.
+    const action = frame.split("\n").find((line) => line.includes("ctrl+a"))
+    expect(action).toContain("hubungkan")
   })
 })
 

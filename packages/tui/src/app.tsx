@@ -251,6 +251,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
   const exit = {
     session: undefined as SessionEpilogue | undefined,
     updatedVersion: undefined as string | undefined,
+    mode: undefined as ThemeMode | undefined,
     reason: undefined as unknown,
   }
   const result = yield* Effect.scoped(
@@ -323,6 +324,8 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
       renderer.once("destroy", () => shutdown.openUnsafe())
       yield* Effect.tryPromise(async () => {
         const mode = handoff?.mode ?? (await renderer.waitForThemeMode(1000)) ?? "dark"
+        // The epilogue prints after the renderer is gone, so remember the last mode the TUI actually used.
+        exit.mode = mode
         if (renderer.isDestroyed) return
 
         await render(() => {
@@ -496,7 +499,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
   yield* Effect.sync(() => {
     if (result.reason !== undefined)
       process.stderr.write((cliErrorMessage(result.reason) ?? errorFormat(result.reason)) + "\n")
-    const text = epilogue({ session: result.session, updatedVersion: result.updatedVersion })
+    const text = epilogue({ session: result.session, updatedVersion: result.updatedVersion, mode: exit.mode })
     if (text) process.stdout.write(text + "\n")
   })
 })

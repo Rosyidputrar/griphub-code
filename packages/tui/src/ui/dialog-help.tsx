@@ -40,8 +40,8 @@ export function DialogHelp() {
           <span style={{ fg: theme.text.base }}>/models</span> ganti model
         </text>
         <text fg={theme.text.muted} wrapMode="word">
-          Biaya & kredit: <span style={{ fg: theme.text.base }}>/usage</span> menampilkan sisa saldo, harga per model,
-          dan floor tiap request
+          Biaya & kredit: <span style={{ fg: theme.text.base }}>/usage</span> menampilkan saldo, floor, dan riwayat
+          request terakhir
         </text>
         <box>
           <text fg={theme.text.muted} wrapMode="word">

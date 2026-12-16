@@ -9,7 +9,16 @@ import { createGoal, GoalStatus } from "./goal"
 import { busyCounts, busyTab } from "../../routes/session/composer/tabs"
 import { useConfig } from "../../config"
 import { usdIDR } from "../../util/griphub-rate"
-import { createGriphubUsage, CREDIT_RUPIAH, formatCredits, formatRequestCharge, isBalanceStale, type Snapshot } from "../../griphub-usage"
+import {
+  availableCredits,
+  createGriphubUsage,
+  CREDIT_RUPIAH,
+  findModel,
+  formatCredits,
+  formatRequestCharge,
+  isBalanceStale,
+  type Snapshot,
+} from "../../griphub-usage"
 
 const GRIPHUB_USD_IDR = usdIDR()
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
@@ -48,11 +57,14 @@ export function PromptFooter(props: {
     const snapshot = currentUsage()
     // Billing carries the portal's own session total and last request; the cost estimate stays as the fallback.
     const billing = snapshot?.billing?.sessions[props.sessionID]
+    // GripHub's numbers must never leak into another provider's session; a billing entry proves the session is GripHub's.
+    const griphub = session.model?.providerID === "griphub" || billing !== undefined
+    const providerID = session.model?.providerID ?? "griphub"
     const last = billing?.last
-    const model = snapshot?.models.find((item) => item.id === session.model?.id)
+    const model = griphub ? findModel(snapshot?.models ?? [], session.model?.id, providerID) : undefined
     const floor = model?.floorCredits ?? undefined
     const credits = (cost * GRIPHUB_USD_IDR) / CREDIT_RUPIAH
-    const remaining = snapshot?.balance
+    const remaining = snapshot ? availableCredits(snapshot) : null
     const stale = snapshot ? isBalanceStale(snapshot, Date.now()) : false
     // A rejected key or unreachable portal means the balance is unknown right now, not a live `sisa` value.
     const failed = snapshot?.status !== undefined && snapshot.status.state !== "ok"
@@ -60,24 +72,34 @@ export function PromptFooter(props: {
       width: dimensions().width,
       context: context ? formatContextUsage(context.tokens, context.percent) : undefined,
       // A session total is exact only once every estimate in it was replaced by a final portal invoice.
-      credits: billing
-        ? `sesi ${billing.exact ? "" : "≈"}${formatCredits(billing.credits)}`
-        : cost > 0
-          ? `≈${formatCredits(credits)}${floor !== undefined && credits < floor ? " (floor)" : ""}`
-          : undefined,
-      last: last ? `terakhir ${formatRequestCharge(last)}` : undefined,
+      credits: !griphub
+        ? undefined
+        : billing
+          ? `sesi ${billing.exact ? "" : "≈"}${formatCredits(billing.credits)}`
+          : cost > 0
+            ? `≈${formatCredits(credits)}${floor !== undefined && credits < floor ? " (floor)" : ""}`
+            : undefined,
+      last: griphub && last ? `terakhir ${formatRequestCharge(last)}` : undefined,
       // The floor is per request in billing mode; the old estimate only knows the session's model floor.
-      floor: !billing && floor !== undefined ? `min ${formatCredits(floor, false)}/req` : undefined,
-      balance: failed
-        ? "sisa ?"
-        : remaining == null
-          ? undefined
-          : stale
-            ? // The unit is already clear from the session total, and `(basi)` keeps the narrow footer honest.
-              `sisa ${formatCredits(remaining, false)} (basi)`
-            : `sisa ${formatCredits(remaining)}`,
+      floor: griphub && !billing && floor !== undefined ? `min ${formatCredits(floor, false)}/req` : undefined,
+      balance: !griphub
+        ? undefined
+        : failed
+          ? "sisa ?"
+          : remaining == null
+            ? undefined
+            : stale
+              ? // The unit is already clear from the session total, and `(basi)` keeps the narrow footer honest.
+                `sisa ${formatCredits(remaining, false)} (basi)`
+              : `sisa ${formatCredits(remaining)}`,
       // Credits supersede the rupiah estimate when a snapshot priced the session; without one it is all we have.
-      rupiah: snapshot || cost <= 0 ? undefined : `≈Rp${rupiah.format(cost * GRIPHUB_USD_IDR)}`,
+      rupiah: griphub
+        ? snapshot || cost <= 0
+          ? undefined
+          : `≈Rp${rupiah.format(cost * GRIPHUB_USD_IDR)}`
+        : cost > 0
+          ? `≈Rp${rupiah.format(cost * GRIPHUB_USD_IDR)}`
+          : undefined,
     })
   })
   const live = createMemo(() => [scripts(), subagents(), shells()].filter((item): item is string => Boolean(item)))

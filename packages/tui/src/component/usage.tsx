@@ -12,6 +12,7 @@ import { useTerminalDimensions } from "../util/terminal-dimensions"
 import { truncateWidth } from "../util/locale"
 import { stringWidth } from "../util/string-width"
 import {
+  availableCredits,
   balanceUpdatedLabel,
   createGriphubUsage,
   discountLabel,
@@ -291,9 +292,10 @@ function DialogGriphubUsage(props: { snapshot?: Snapshot | null; sessionID?: str
   const detail = () => {
     const value = usage()
     if (!value) return undefined
+    const net = value.available === undefined && value.reserved === undefined ? undefined : availableCredits(value)
     return [
       balanceUpdatedLabel(value, Date.now()),
-      value.available === undefined ? undefined : `tersedia ${formatCredits(value.available)}`,
+      net == null ? undefined : `sisa ${formatCredits(net)}`,
       value.reserved === undefined || value.reserved <= 0 ? undefined : `${formatCredits(value.reserved)} direservasi`,
     ]
       .filter(Boolean)
@@ -347,7 +349,7 @@ function DialogGriphubUsage(props: { snapshot?: Snapshot | null; sessionID?: str
           }
         >
           <box flexShrink={0}>
-            <text fg={theme.text.muted}>20 terakhir</text>
+            <text fg={theme.text.muted}>{requests().length} terakhir</text>
             <scrollbox maxHeight={listHeight()} scrollbarOptions={{ visible: false }}>
               <For each={requests()}>
                 {(request) => {

@@ -111,6 +111,8 @@ export type PromptProps = {
   onSubmit?: () => void
   onEmptySubmit?: () => boolean | Promise<boolean>
   ref?: (ref: PromptRef | undefined) => void
+  /** A full placeholder replacing the suggestion prefix, e.g. the disconnected GripHub hint. */
+  placeholder?: string
   placeholders?: {
     normal?: string[]
     shell?: string[]
@@ -1802,6 +1804,8 @@ export function Prompt(props: PromptProps) {
         if (!shell().length) return undefined
         return `${copy.prompt.shellLabel} "${shell()[store.placeholder % shell().length]}"`
       }
+      // A standalone hint says what to do instead of inviting a task; keep it whole rather than prefixing "Tanya apa saja…".
+      if (props.placeholder) return props.placeholder
       if (!list().length) return undefined
       return `${copy.prompt.ask} "${list()[store.placeholder % list().length]}"`
     })()

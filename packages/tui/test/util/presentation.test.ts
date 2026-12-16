@@ -1,37 +1,42 @@
 import { expect, test } from "bun:test"
-import { banner } from "../../src/logo"
-import { epilogue } from "../../src/util/presentation"
+import { banner, bannerSegmentsFor } from "../../src/logo"
+import { epilogue, epilogueBanner } from "../../src/util/presentation"
 
 const rows = (text: string | undefined) =>
   Bun.stripANSI(text ?? "")
     .split("\n")
-    .filter((line) => /^  (Session|Continue|Run)\b/.test(line))
+    .filter((line) => /^  (Sesi|Lanjutkan|Jalankan)\b/.test(line))
 
 const art = (text: string | undefined) =>
   Bun.stripANSI(text ?? "")
     .split("\n")
     .filter((line) => /[▀▄█]/.test(line))
 
+const ansi = (hex: string) => {
+  const value = hex.slice(1)
+  return `\x1b[38;2;${Number.parseInt(value.slice(0, 2), 16)};${Number.parseInt(value.slice(2, 4), 16)};${Number.parseInt(value.slice(4, 6), 16)}m`
+}
+
 test("prints nothing without a session or update", () => {
   expect(epilogue({})).toBeUndefined()
 })
 
-test("formats session continuation summary", () => {
+test("formats session continuation summary in Indonesian", () => {
   expect(rows(epilogue({ session: { title: "A session", sessionID: "ses_123" } }))).toEqual([
-    "  Session   A session",
-    "  Continue  griphub -s ses_123",
+    "  Sesi      A session",
+    "  Lanjutkan griphub -s ses_123",
   ])
 })
 
 test("tells the user to start GripHub again after an update", () => {
-  expect(rows(epilogue({ updatedVersion: "2.0.0" }))).toEqual(["  Run griphub to use 2.0.0"])
+  expect(rows(epilogue({ updatedVersion: "2.0.0" }))).toEqual(["  Jalankan griphub untuk memakai 2.0.0"])
 })
 
 test("keeps the session continuation after an update", () => {
   expect(rows(epilogue({ session: { title: "A session", sessionID: "ses_123" }, updatedVersion: "2.0.0" }))).toEqual([
-    "  Run griphub to use 2.0.0",
-    "  Session   A session",
-    "  Continue  griphub -s ses_123",
+    "  Jalankan griphub untuk memakai 2.0.0",
+    "  Sesi      A session",
+    "  Lanjutkan griphub -s ses_123",
   ])
 })
 
@@ -47,4 +52,19 @@ test("prints the final Griphub Router banner instead of the opencode one", () =>
   expect(output.toLowerCase()).not.toContain("opencode")
   // The old wordmark drew four block letters in the left chunk.
   expect(output).not.toContain("█▀▀█ █▀▀█ █▀▀█")
+})
+
+test("the light epilogue prints the light banner palette, not the dark one", () => {
+  const dark = epilogue({ session: { title: "A session", sessionID: "ses_123" } }) ?? ""
+  const light = epilogue({ session: { title: "A session", sessionID: "ses_123" }, mode: "light" }) ?? ""
+  const darkFirst = bannerSegmentsFor("dark")[0]!.find((segment) => segment.fg)!.fg!
+  const lightFirst = bannerSegmentsFor("light")[0]!.find((segment) => segment.fg)!.fg!
+
+  expect(dark).toContain(ansi(darkFirst))
+  expect(dark).not.toContain(ansi(lightFirst))
+  expect(light).toContain(ansi(lightFirst))
+  expect(light).not.toContain(ansi(darkFirst))
+  // Both modes keep the same glyphs and only swap the colors.
+  expect(Bun.stripANSI(light)).toBe(Bun.stripANSI(dark))
+  expect(epilogueBanner("light")).toHaveLength(banner.length)
 })

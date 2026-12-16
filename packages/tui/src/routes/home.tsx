@@ -20,6 +20,7 @@ import { Stack } from "../design/primitives"
 import { densityFor, gap, measureFor, space } from "../design/tokens"
 import { copy } from "../copy"
 import {
+  availableCredits,
   balanceAgeLabel,
   createGriphubUsage,
   discountLabel,
@@ -152,9 +153,9 @@ export function Home() {
     if (notified.has(key)) return
     notified.add(key)
     toast.show({
-      title: notice.days <= 0 ? "Kredit GripHub sudah hangus" : `Kredit hangus ${notice.days} hari lagi`,
+      title: notice.stage === "expired" ? "Kredit GripHub sudah hangus" : `Kredit hangus ${notice.days} hari lagi`,
       message: `${expiryLabel(value, now, true)} · lihat /usage`,
-      variant: notice.stage === "soon" ? "warning" : "info",
+      variant: notice.stage === "expired" ? "error" : notice.stage === "soon" ? "warning" : "info",
       action: { label: "Lihat saldo", run: () => keymap.dispatch("usage.show") },
     })
     void setExpiryState((draft) => {
@@ -192,6 +193,7 @@ export function Home() {
               usage={usage()}
               model={selection()?.modelID}
               effort={selection()?.variant}
+              providerID={selection()?.providerID}
               connection={connection()}
             />
           </box>
@@ -208,7 +210,12 @@ export function Home() {
               flexShrink={0}
               position="relative"
             >
-              <Prompt ref={bind} placeholders={placeholders()} disabled={forms().length > 0} />
+              <Prompt
+                ref={bind}
+                placeholders={placeholders()}
+                placeholder={connection() === "disconnected" ? disconnectedPlaceholder.normal[0] : undefined}
+                disabled={forms().length > 0}
+              />
             </box>
           </box>
           <Show when={connection() === "disconnected"}>
@@ -256,22 +263,24 @@ export function GriphubStatus(props: {
   model?: string
   effort?: string
   connection?: Connection
+  /** The selected model's provider, so a same-named model from another provider never borrows GripHub's health. */
+  providerID?: string
 }) {
   const theme = useTheme()
   const dimensions = useTerminalDimensions()
   return (
     <Show when={props.usage} fallback={<StatusPlaceholder connection={props.connection} />}>
       {(usage) => {
-        const state = () => health(usage().models, props.model)
-        const balance = () => usage().balance
+        const state = () => health(usage().models, props.model, props.providerID)
+        const balance = () => availableCredits(usage())
         const stale = () => isBalanceStale(usage(), Date.now())
         const icon = () => (state() === "up" ? "● up" : "○ down")
         const failure = () => portalError(usage().status)
         // No live reading yet: say we are waiting instead of presenting an unknown balance as final.
         const label = () => {
           const value = balance()
-          if (value === null) return usage().balanceAt ? "saldo tidak diketahui" : "memuat saldo…"
-          return stale() ? `saldo terakhir ${formatCredits(value)}` : `saldo ${formatCredits(value)}`
+          if (value === null) return usage().balanceAt ? "saldo tidak tersedia" : "memuat saldo…"
+          return stale() ? `saldo terakhir ${formatCredits(value)}` : `sisa ${formatCredits(value)}`
         }
         const last = () => {
           const request = usage().billing?.requests[0]

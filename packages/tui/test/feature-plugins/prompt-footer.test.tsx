@@ -54,7 +54,7 @@ test("prompt footer separates simultaneous subagent, shell, and usage status", a
 
   try {
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("ctrl+j 1 subagent · 1 shell · ≈55 kr · ≈Rp16.500")
+    expect(app.captureCharFrame()).toContain("ctrl+j 1 subagent · 1 shell · ≈Rp16.500")
     expect(app.captureCharFrame()).toContain("ctrl+p command")
 
     await app.mockMouse.moveTo(2, 0)
@@ -73,7 +73,7 @@ test("prompt footer separates simultaneous subagent, shell, and usage status", a
 
     setActiveSubagent(false)
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("ctrl+j 1 shell · ≈55 kr · ≈Rp16.500")
+    expect(app.captureCharFrame()).toContain("ctrl+j 1 shell · ≈Rp16.500")
     await app.mockMouse.click(2, 0)
     await app.mockMouse.click(9, 0)
     expect(dispatched.slice(-2)).toEqual([
@@ -144,7 +144,7 @@ test("prompt footer can hide details", async () => {
 
   try {
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("1.0K (10%) · ≈55 kr · ≈Rp16.500")
+    expect(app.captureCharFrame()).toContain("1.0K (10%) · ≈Rp16.500")
     expect(app.captureCharFrame()).toContain("ctrl+p command")
 
     setShowDetails(false)
@@ -410,7 +410,57 @@ test("without billing the footer falls back to the session cost estimate", async
   }
 })
 
-function pricedContext(cost: number) {
+test("a non-GripHub session never shows GripHub credits, floors or balance", async () => {
+  const snapshot: Snapshot = {
+    updatedAt: new Date().toISOString(),
+    balanceAt: new Date().toISOString(),
+    balance: 46.04,
+    discountRate: null,
+    creditExpiresAt: null,
+    models: [{ id: "glm-5.4", healthy: true, creditsPerMillion: 2, floorCredits: 0.01 }],
+  }
+  const app = await testRender(
+    () => (
+      <PromptFooter
+        context={pricedContext(0.002181818181818182, "opencode")}
+        sessionID="session"
+        mode="normal"
+        showDetails={true}
+        snapshot={snapshot}
+      />
+    ),
+    { width: 80, height: 2 },
+  )
+  try {
+    await app.renderOnce()
+    const frame = app.captureCharFrame()
+    expect(frame).toContain("5.7K (3%) · ≈Rp36")
+    expect(frame).not.toContain(" kr")
+    expect(frame).not.toContain("sisa")
+    expect(frame).not.toContain("sesi")
+    expect(frame).not.toContain("terakhir")
+    expect(frame).not.toContain("floor")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("reserved credits set the balance the footer shows", async () => {
+  const snapshot: Snapshot = {
+    ...billedSnapshot({ credits: 0.12, exact: true, charge: 0.1, atFloor: true }),
+    reserved: 0.6,
+    available: 44.84,
+  }
+  const app = await billedFrame(snapshot, 80)
+  try {
+    await app.renderOnce()
+    expect(app.captureCharFrame()).toContain("sesi 0,12 kr · terakhir 0,1 kr (floor) · sisa 44,84 kr")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+function pricedContext(cost: number, providerID = "griphub") {
   const color = RGBA.fromInts(200, 200, 200)
   return {
     location: { directory: "/workspace" },
@@ -425,7 +475,7 @@ function pricedContext(cost: number) {
         get: () => ({
           id: "session",
           location: { directory: "/workspace" },
-          model: { providerID: "griphub", id: "glm-5.4" },
+          model: { providerID, id: "glm-5.4" },
         }),
         cost: () => cost,
         message: {
@@ -433,7 +483,7 @@ function pricedContext(cost: number) {
             {
               id: "message",
               type: "assistant",
-              model: { providerID: "griphub", id: "glm-5.4" },
+              model: { providerID, id: "glm-5.4" },
               tokens: { input: 5_700, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
             },
           ],
@@ -442,7 +492,7 @@ function pricedContext(cost: number) {
       job: { list: () => [] },
       shell: { list: () => [] },
       location: {
-        model: { list: () => [{ providerID: "griphub", id: "glm-5.4", limit: { context: 190_000 } }] },
+        model: { list: () => [{ providerID, id: "glm-5.4", limit: { context: 190_000 } }] },
       },
     },
   } as unknown as Context

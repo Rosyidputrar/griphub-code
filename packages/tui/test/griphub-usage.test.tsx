@@ -5,14 +5,17 @@ import { ConfigProvider } from "../src/config"
 import { ThemeProvider } from "../src/context/theme"
 import {
   accept,
+  availableCredits,
   balanceAge,
   balanceAgeLabel,
+  balanceLastAgeLabel,
   balanceUpdatedLabel,
   BALANCE_MAX_AGE_MS,
   discountLabel,
   expiryLabel,
   expiryNotice,
   expiryNoticeDue,
+  findModel,
   formatCredits,
   formatRupiah,
   health,
@@ -84,7 +87,12 @@ function portalSnapshot(state: Status["state"], status: Partial<Status> = {}): S
 
 async function frame(
   usage?: Snapshot,
-  props: { model?: string; effort?: string; connection?: "connected" | "disconnected" | "checking" } = {},
+  props: {
+    model?: string
+    effort?: string
+    providerID?: string
+    connection?: "connected" | "disconnected" | "checking"
+  } = {},
   width = 80,
 ) {
   const app = await testRender(
@@ -259,6 +267,30 @@ test("health follows the selected model when the snapshot knows it", () => {
   // A model missing from the snapshot keeps the old any-healthy behavior.
   expect(health(models, "unknown")).toBe("up")
   expect(health([{ id: "glm-5.4", healthy: false }], "unknown")).toBe("down")
+  // A same-named model from another provider must not borrow GripHub's health.
+  expect(health(models, "glm-5.3-flash", "opencode")).toBe("up")
+  expect(health([{ id: "glm-5.4", providerID: "griphub", healthy: false }], "glm-5.4", "opencode")).toBe("down")
+  expect(health([{ id: "glm-5.4", providerID: "griphub", healthy: false }], "glm-5.4", "griphub")).toBe("down")
+  expect(health([{ id: "glm-5.4", providerID: "opencode", healthy: true }], "glm-5.4", "griphub")).toBe("up")
+})
+
+test("findModel matches the provider and id pair, defaulting old snapshots to GripHub", () => {
+  const models = [
+    { id: "glm-5.4", healthy: true, creditsPerMillion: 2, floorCredits: 0.1 },
+    { id: "glm-5.4", providerID: "opencode", healthy: true, creditsPerMillion: 2, floorCredits: 9 },
+  ]
+  expect(findModel(models, "glm-5.4", "griphub")?.floorCredits).toBe(0.1)
+  expect(findModel(models, "glm-5.4", "opencode")?.floorCredits).toBe(9)
+  expect(findModel([{ id: "glm-5.4", healthy: true, creditsPerMillion: 2, floorCredits: 0.1 }], "glm-5.4", "griphub"))
+    .toBeDefined()
+  expect(findModel(models, undefined, "griphub")).toBeUndefined()
+})
+
+test("available is the portal net figure or the gross balance minus reservations", () => {
+  expect(availableCredits({ balance: 46.5 })).toBe(46.5)
+  expect(availableCredits({ balance: 46.5, reserved: 0.6 })).toBe(45.9)
+  expect(availableCredits({ balance: 46.5, reserved: 0.6, available: 45.44 })).toBe(45.44)
+  expect(availableCredits({ balance: null, reserved: 0.6 })).toBeNull()
 })
 
 test("balance age marks ten minutes as stale and an absent time as unknown", () => {
@@ -297,6 +329,11 @@ test("balance age labels stay live only inside the ten-minute window", () => {
   expect(balanceUpdatedLabel({ balanceAt: null }, at)).toBeUndefined()
   // A failure time is not a balance time.
   expect(balanceUpdatedLabel({ balanceAt: null, status: { state: "auth", at: freshBalance } }, at)).toBeUndefined()
+  // A failed portal makes a recent reading last-known, never live, and `/usage` stops claiming a refresh.
+  expect(balanceAgeLabel({ balanceAt: freshBalance, status: { state: "auth", at: freshBalance } }, at + 1_000)).toBeUndefined()
+  expect(balanceUpdatedLabel({ balanceAt: freshBalance, status: { state: "network", at: freshBalance } }, at + 1_000)).toBeUndefined()
+  expect(balanceLastAgeLabel({ balanceAt: freshBalance, status: { state: "auth", at: freshBalance } }, at + 1_000)).toBeUndefined()
+  expect(balanceLastAgeLabel({ balanceAt: freshBalance }, at + 2 * 60_000)).toBe("2 mnt lalu")
 })
 
 test("expiry and discount labels follow the seven-day warning window", () => {
@@ -305,19 +342,23 @@ test("expiry and discount labels follow the seven-day warning window", () => {
   expect(expiryLabel({ creditExpiresAt: later(3) }, now, true)).toMatch(/^hangus \d+ \S+$/)
   expect(expiryLabel({ creditExpiresAt: later(8) }, now)).toBeUndefined()
   expect(expiryLabel({ creditExpiresAt: later(-1) }, now)).toMatch(/\(lewat\)$/)
+  // The 40-column form keeps the expired marker even though the date grows shorter.
+  expect(expiryLabel({ creditExpiresAt: later(-1) }, now, true)).toMatch(/^\d{2}\/\d{2} \(lewat\)$/)
   expect(discountLabel({ discountRate: 0.03 })).toBe("diskon 3%")
   expect(discountLabel({ discountRate: null })).toBeUndefined()
   expect(discountLabel({ discountRate: 0 })).toBeUndefined()
 })
 
-test("the expiry notice fires once a day and upgrades at three days", () => {
+test("the expiry notice fires once a day and upgrades at three days and after expiry", () => {
   const later = (days: number) => new Date(now + days * 24 * 60 * 60_000).toISOString()
   // Both warnings describe the same credit; only the stage and day count differ.
   const expiresAt = later(3)
   const week = { stage: "week", expiresAt, days: 6 } as const
   const soon = { stage: "soon", expiresAt, days: 2 } as const
+  const expired = { stage: "expired", expiresAt, days: -1 } as const
   expect(expiryNotice({ creditExpiresAt: later(6) }, now)?.stage).toBe("week")
   expect(expiryNotice({ creditExpiresAt: later(2) }, now)?.stage).toBe("soon")
+  expect(expiryNotice({ creditExpiresAt: later(-1) }, now)?.stage).toBe("expired")
   expect(expiryNotice({ creditExpiresAt: later(9) }, now)).toBeUndefined()
   expect(expiryNotice({ creditExpiresAt: null }, now)).toBeUndefined()
   const state = { day: "2026-12-16", expiresAt: week.expiresAt, stages: ["week"] }
@@ -332,6 +373,10 @@ test("the expiry notice fires once a day and upgrades at three days", () => {
   expect(expiryNoticeDue({ ...state, stages: ["week", "soon"] }, soon, "2026-12-17")).toBe(false)
   // Neither stage may stack twice on the day already used.
   expect(expiryNoticeDue(state, soon, "2026-12-16")).toBe(false)
+  // The expired toast still fires after H-3 was sent, exactly once.
+  const warned = { day: "2026-12-17", expiresAt, stages: ["week", "soon"] }
+  expect(expiryNoticeDue(warned, expired, "2026-12-20")).toBe(true)
+  expect(expiryNoticeDue({ ...warned, stages: ["week", "soon", "expired"] }, expired, "2026-12-21")).toBe(false)
 })
 
 test("portal failures map to one short line", () => {
@@ -349,7 +394,7 @@ test("portal failures map to one short line", () => {
 test("the status line shows the balance and health from a snapshot", async () => {
   const output = await frame(snapshot)
   expect(output).toContain("● up")
-  expect(output).toContain("saldo")
+  expect(output).toContain("sisa")
   expect(output).toContain("46,5 kr")
   expect(output).toContain("Rp13.950")
 })
@@ -390,40 +435,74 @@ test("portal failures name the outage and the retry state", async () => {
   expect((await frame(portalSnapshot("cloudflare"), {}, 40)).trim()).toBe("○ portal memblokir permintaan")
 })
 
+test("the status line reads health from the selected provider and model pair", async () => {
+  const duplicate: Snapshot = {
+    ...snapshot,
+    models: [
+      { id: "glm-5.4", providerID: "opencode", healthy: true, creditsPerMillion: 2, floorCredits: 1 },
+      { id: "glm-5.4", providerID: "griphub", healthy: false, creditsPerMillion: 2, floorCredits: 1 },
+    ],
+  }
+  expect((await frame(duplicate, { model: "glm-5.4", providerID: "griphub" })).trim()).toContain("○ down")
+  expect((await frame(duplicate, { model: "glm-5.4", providerID: "opencode" })).trim()).not.toContain("○ down")
+})
+
 test("a fresh balance shows how old the reading is", async () => {
   const fresh: Snapshot = { ...snapshot, balanceAt: new Date(Date.now() - 8_000).toISOString() }
-  expect((await frame(fresh)).trim()).toContain("saldo 46,5 kr · 8 dtk lalu")
+  expect((await frame(fresh)).trim()).toContain("sisa 46,5 kr · 8 dtk lalu")
 })
 
 test("expiry and discount follow the balance and keep 40 columns inside the terminal", async () => {
   const later = (days: number) => new Date(Date.now() + days * 24 * 60 * 60_000).toISOString()
   const expiring: Snapshot = { ...snapshot, discountRate: 0.03, creditExpiresAt: later(3) }
   const wide = (await frame(expiring)).trim()
-  expect(wide).toContain("saldo 46,5 kr")
+  expect(wide).toContain("sisa 46,5 kr")
   expect(wide).toContain("(3 hari)")
   expect(wide).toContain("diskon 3%")
   expect(stringWidth(wide)).toBeLessThanOrEqual(76)
   const narrow = (await frame(expiring, {}, 40)).trim()
-  expect(narrow).toContain("saldo 46,5 kr")
+  expect(narrow).toContain("sisa 46,5 kr")
   expect(narrow).toContain("hangus")
   expect(narrow).not.toContain("(3 hari)")
   expect(narrow).not.toContain("diskon")
   expect(stringWidth(narrow)).toBeLessThanOrEqual(38)
 })
 
+test("an already expired credit keeps its marker at 80 and 40 columns", async () => {
+  const expired: Snapshot = {
+    ...snapshot,
+    creditExpiresAt: new Date(Date.now() - 24 * 60 * 60_000).toISOString(),
+  }
+  const wide = (await frame(expired)).trim()
+  expect(wide).toContain("(lewat)")
+  expect(wide).toContain("hangus")
+  const narrow = (await frame(expired, {}, 40)).trim()
+  expect(narrow).toContain("(lewat)")
+  expect(narrow).not.toContain("hangus")
+  expect(stringWidth(narrow)).toBeLessThanOrEqual(38)
+})
+
+test("reserved credits are shown as the available balance at Home", async () => {
+  const reserved: Snapshot = { ...snapshot, balance: 46.5, reserved: 0.6, available: 45.9 }
+  expect((await frame(reserved)).trim()).toContain("sisa 45,9 kr")
+  // A status failure still outranks the number, so the line never claims a live balance.
+  const failed: Snapshot = { ...reserved, status: { state: "auth", at: new Date().toISOString() } }
+  expect((await frame(failed)).trim()).toBe("○ key ditolak — /connect")
+})
+
 test("the status line appends the selected model and effort", async () => {
   const output = await frame(snapshot, { model: "glm-5.4", effort: "high" })
-  expect(output.trim()).toBe("● up · saldo 46,5 kr · 1 mnt lalu · Rp13.950 · glm-5.4 · high")
+  expect(output.trim()).toBe("● up · sisa 46,5 kr · 1 mnt lalu · Rp13.950 · glm-5.4 · high")
 })
 
 test("unknown model and effort are omitted from the status line", async () => {
   const output = await frame(snapshot)
-  expect(output.trim()).toBe("● up · saldo 46,5 kr · 1 mnt lalu · Rp13.950")
+  expect(output.trim()).toBe("● up · sisa 46,5 kr · 1 mnt lalu · Rp13.950")
 })
 
 test("the status line appends the newest request after a fresh balance", async () => {
   expect((await frame(billable)).trim()).toBe(
-    "● up · saldo 45,44 kr · 1 mnt lalu · Rp13.632 · terakhir 0,1 kr (floor)",
+    "● up · sisa 45,44 kr · 1 mnt lalu · Rp13.632 · terakhir 0,1 kr (floor)",
   )
 })
 
@@ -436,7 +515,7 @@ test("a stale balance keeps the last-known label and still names the newest requ
 
 test("a narrow status line drops the newest request before the balance", async () => {
   const output = await frame(billable, {}, 40)
-  expect(output).toContain("saldo 45,44 kr · Rp13.632")
+  expect(output).toContain("sisa 45,44 kr · Rp13.632")
   expect(output).not.toContain("terakhir")
 })
 
@@ -455,7 +534,7 @@ test("a request that did not hit the floor has no floor tag", async () => {
       requests: [{ ...billingRequest, creditsCharged: 0.25, floorMinimum: 0.1, atFloor: false }],
     },
   }
-  expect((await frame(plain)).trim()).toBe("● up · saldo 45,44 kr · 1 mnt lalu · Rp13.632 · terakhir 0,25 kr")
+  expect((await frame(plain)).trim()).toBe("● up · sisa 45,44 kr · 1 mnt lalu · Rp13.632 · terakhir 0,25 kr")
 })
 
 test("an old balance reads as a last-known value, and the selected model sets health", async () => {

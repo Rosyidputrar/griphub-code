@@ -54,6 +54,8 @@ test("help sums up starting, cost, balance and shortcuts in Indonesian", async (
     expect(output).toContain("/usage")
     expect(output).toContain("griphubrouter.web.id/portal")
     expect(output).toContain("Pintasan")
+    expect(output).toContain("riwayat")
+    expect(output).not.toContain("harga per model")
     expect(output).not.toContain("Press")
   }
 })

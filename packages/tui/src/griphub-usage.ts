@@ -4,6 +4,8 @@ import { Global } from "@opencode/util/global"
 
 export type Model = {
   readonly id: string
+  /** The provider the catalog entry belongs to; older snapshots omit it because every entry was GripHub's. */
+  readonly providerID?: string
   readonly healthy: boolean
   readonly creditsPerMillion: number | null
   readonly floorCredits: number | null
@@ -92,6 +94,7 @@ const STATUS_STATES: readonly StatusState[] = ["ok", "auth", "network", "cloudfl
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
 const creditFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 })
 const expiryFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" })
+const expiryShortFormat = new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "2-digit" })
 
 const isRecord = (input: unknown): input is Record<string, unknown> =>
   typeof input === "object" && input !== null && !Array.isArray(input)
@@ -103,8 +106,10 @@ const stringOrNull = (input: unknown) => (typeof input === "string" ? input : nu
 
 function model(input: unknown): Model | undefined {
   if (!isRecord(input) || typeof input.id !== "string" || typeof input.healthy !== "boolean") return undefined
+  const providerID = typeof input.providerID === "string" ? input.providerID : undefined
   return {
     id: input.id,
+    ...(providerID ? { providerID } : {}),
     healthy: input.healthy,
     creditsPerMillion: numberOrNull(input.creditsPerMillion),
     floorCredits: numberOrNull(input.floorCredits),
@@ -232,10 +237,42 @@ export function formatRequestCharge(request: Pick<BillingRequest, "creditsCharge
 }
 
 /** Health of the selected model when the snapshot knows it, otherwise whether any model is healthy. */
-export function health(models: readonly Pick<Model, "id" | "healthy">[], modelID?: string): "up" | "down" {
-  const selected = modelID === undefined ? undefined : models.find((item) => item.id === modelID)
+export function health(
+  models: readonly Pick<Model, "id" | "providerID" | "healthy">[],
+  modelID?: string,
+  providerID?: string,
+): "up" | "down" {
+  const selected =
+    modelID === undefined
+      ? undefined
+      : models.find(
+          (item) =>
+            item.id === modelID &&
+            (providerID === undefined || (item.providerID ?? "griphub") === providerID),
+        )
   if (selected) return selected.healthy ? "up" : "down"
   return models.some((item) => item.healthy) ? "up" : "down"
+}
+
+/** The catalog entry for one provider/model pair; a snapshot without provider IDs still belongs to GripHub. */
+export function findModel(
+  models: readonly Model[],
+  modelID: string | undefined,
+  providerID: string | undefined,
+): Model | undefined {
+  if (modelID === undefined) return undefined
+  return models.find(
+    (item) => item.id === modelID && (providerID === undefined || (item.providerID ?? "griphub") === providerID),
+  )
+}
+
+/** The balance left to spend: the portal's net figure, or the gross balance minus promised floors. */
+export function availableCredits(
+  snapshot: Pick<Snapshot, "available" | "balance" | "reserved">,
+): number | null {
+  if (snapshot.available !== undefined) return snapshot.available
+  if (snapshot.balance === null) return null
+  return snapshot.balance - (snapshot.reserved ?? 0)
 }
 
 /** Milliseconds since the balance was last read live; null when the snapshot does not know. */
@@ -247,8 +284,9 @@ export function balanceAge(snapshot: Pick<Snapshot, "balanceAt">, now: number): 
   return Math.max(0, now - at)
 }
 
-/** A missing or older-than-ten-minutes balance must never be shown as a live one. */
-export function isBalanceStale(snapshot: Pick<Snapshot, "balanceAt">, now: number) {
+/** A missing or older-than-ten-minutes balance must never be shown as a live one; a failed portal read is last-known too. */
+export function isBalanceStale(snapshot: Pick<Snapshot, "balanceAt" | "status">, now: number) {
+  if (snapshot.status && snapshot.status.state !== "ok") return true
   const age = balanceAge(snapshot, now)
   return age === null || age >= BALANCE_MAX_AGE_MS
 }
@@ -266,6 +304,8 @@ export function formatAge(ms: number) {
  * nothing so Home keeps the `saldo terakhir` wording instead of implying a fresh refresh.
  */
 export function balanceAgeLabel(snapshot: { readonly balanceAt: string | null; readonly status?: Status }, now: number) {
+  // A failed portal read means the balance is last-known, not a fresh refresh.
+  if (snapshot.status && snapshot.status.state !== "ok") return undefined
   // A failure time is not a balance time; only a successful outcome may fall back to `status.at`.
   const at =
     snapshot.balanceAt ??
@@ -280,6 +320,8 @@ export function balanceAgeLabel(snapshot: { readonly balanceAt: string | null; r
 
 /** `/usage` says when the reading happened even after it aged out of the live window. */
 export function balanceUpdatedLabel(snapshot: { readonly balanceAt: string | null; readonly status?: Status }, now: number) {
+  // Reporting a refresh age during an auth/network failure would make a last-known balance look live.
+  if (snapshot.status && snapshot.status.state !== "ok") return undefined
   const at =
     snapshot.balanceAt ??
     snapshot.status?.lastSuccessAt ??
@@ -288,6 +330,19 @@ export function balanceUpdatedLabel(snapshot: { readonly balanceAt: string | nul
   const parsed = Date.parse(at)
   if (!Number.isFinite(parsed)) return undefined
   return `diperbarui ${formatAge(Math.max(0, now - parsed))} lalu`
+}
+
+/** The age of a last-known reading, without implying it is still live; failures omit it rather than fake freshness. */
+export function balanceLastAgeLabel(
+  snapshot: { readonly balanceAt: string | null; readonly status?: Status },
+  now: number,
+) {
+  if (snapshot.status && snapshot.status.state !== "ok") return undefined
+  const at = snapshot.balanceAt ?? snapshot.status?.lastSuccessAt
+  if (!at) return undefined
+  const parsed = Date.parse(at)
+  if (!Number.isFinite(parsed)) return undefined
+  return `${formatAge(Math.max(0, now - parsed))} lalu`
 }
 
 /** The portal failure Home and `/usage` name; `undefined` when the last outcome is usable. */
@@ -300,8 +355,8 @@ export function portalError(status: Status | undefined) {
 }
 
 export type ExpiryNotice = {
-  /** `week` is the first warning at seven days; `soon` is the urgent one at three. */
-  readonly stage: "week" | "soon"
+  /** `week` is the first warning at seven days; `soon` is the urgent one at three; `expired` is the credit already gone. */
+  readonly stage: "week" | "soon" | "expired"
   readonly expiresAt: string
   readonly days: number
 }
@@ -313,7 +368,8 @@ export function expiryNotice(snapshot: Pick<Snapshot, "creditExpiresAt">, now: n
   if (!Number.isFinite(at)) return undefined
   const days = Math.ceil((at - now) / DAY_MS)
   if (days > EXPIRY_WARN_MS / DAY_MS) return undefined
-  return { stage: days <= 3 ? "soon" : "week", expiresAt: snapshot.creditExpiresAt, days }
+  const stage = days <= 0 ? "expired" : days <= 3 ? "soon" : "week"
+  return { stage, expiresAt: snapshot.creditExpiresAt, days }
 }
 
 /** Home shows `hangus 12 Jan (3 hari)` and drops the countdown when a narrow line cannot fit it. */
@@ -324,9 +380,16 @@ export function expiryLabel(
 ) {
   const notice = expiryNotice(snapshot, now)
   if (!notice) return undefined
-  const date = expiryFormat.format(Date.parse(notice.expiresAt))
-  if (compact) return `hangus ${date}`
-  if (notice.days <= 0) return `hangus ${date} (lewat)`
+  const at = Date.parse(notice.expiresAt)
+  if (compact) {
+    // An expired credit keeps the `(lewat)` marker at 40 columns; the numeric date is what shortens instead.
+    if (notice.stage === "expired") {
+      return `${expiryShortFormat.format(at)} (lewat)`
+    }
+    return `hangus ${expiryFormat.format(at)}`
+  }
+  const date = expiryFormat.format(at)
+  if (notice.stage === "expired") return `hangus ${date} (lewat)`
   if (notice.days === 1) return `hangus ${date} (besok)`
   return `hangus ${date} (${notice.days} hari)`
 }

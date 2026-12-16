@@ -53,6 +53,20 @@ test("a GripHub 402 names the balance, the floor and every next step", async () 
   }
 })
 
+test("an exhausted account uses the net available balance and labels a stale reading", async () => {
+  const stale: Snapshot = {
+    ...exhausted,
+    balance: 0.64,
+    reserved: 0.6,
+    available: 0.04,
+    balanceAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+  }
+  const output = await frame(stale, 80)
+  expect(output).toContain("saldo terakhir 0,04 kr")
+  expect(output).not.toContain("sisa 0,04")
+  expect(output).toContain("20 mnt lalu")
+})
+
 test("without a snapshot the notice points at /usage instead of inventing a balance", async () => {
   const output = await frame(undefined, 40)
   expect(output).toContain("Buka /usage untuk saldo terkini.")
@@ -72,5 +86,18 @@ test("only a GripHub refusal gets the GripHub balance notice", () => {
   expect(isGriphubBalanceError({ type: "provider.quota", message: "Quota exceeded", status: 402 }, "google")).toBe(
     false,
   )
+  // The message branch is GripHub-only too; another provider's 402 must never borrow this notice.
+  expect(
+    isGriphubBalanceError(
+      { type: "provider.quota", message: "Saldo kredit GripHub tidak mencukupi untuk melanjutkan.", status: 402 },
+      "google",
+    ),
+  ).toBe(false)
+  expect(
+    isGriphubBalanceError(
+      { type: "provider.quota", message: "Saldo kredit GripHub tidak mencukupi untuk melanjutkan.", status: 500 },
+      "opencode",
+    ),
+  ).toBe(false)
   expect(isGriphubBalanceError(undefined, "griphub")).toBe(false)
 })

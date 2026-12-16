@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import type { IntegrationInfo, ModelInfo } from "@opencode/client"
 import { Global } from "@opencode/util/global"
 import { takeDraft } from "../../src/component/prompt/draft-stash"
+import { stringWidth } from "../../src/util/string-width"
 import { createAppFixture } from "../fixture/app"
 import { tmpdir } from "../fixture/fixture"
 import { model } from "../fixture/local"
@@ -59,8 +60,17 @@ test.each([80, 40])("Home names the missing GripHub connection without a snapsho
 test("Home asks for a connection in the prompt while disconnected", async () => {
   const output = await homeFrame({ width: 80, height: 24 }, (frame) => frame.includes("belum terhubung"))
 
-  expect(output).toContain('"Hubungkan GripHub untuk mulai"')
-  expect(output).not.toContain('"Apa yang mau dikerjakan?"')
+  expect(output).toContain("Hubungkan GripHub untuk mulai")
+  expect(output).not.toContain("Tanya apa saja")
+  expect(output).not.toContain("Apa yang mau dikerjakan?")
+})
+
+test.each([80, 40])("Home keeps the disconnected hint whole or cleanly truncated at %ix24", async (width) => {
+  const output = await homeFrame({ width, height: 24 }, (frame) => frame.includes("belum terhubung"))
+
+  expect(output).toContain("Hubungkan GripHub untuk mulai")
+  expect(output).not.toContain("Tanya apa saja")
+  for (const line of output.split("\n")) expect(stringWidth(line)).toBeLessThanOrEqual(width)
 })
 
 test.each([80, 40])(

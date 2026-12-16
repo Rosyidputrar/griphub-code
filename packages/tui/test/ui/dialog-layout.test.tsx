@@ -15,6 +15,7 @@ import {
   type DialogContext,
 } from "../../src/ui/dialog"
 import { ToastProvider } from "../../src/ui/toast"
+import { stringWidth } from "../../src/util/string-width"
 import { emptyThemeSource, tmpdir } from "../fixture/fixture"
 import { TestTuiContexts } from "../fixture/tui-environment"
 import { createTuiResolvedConfig } from "../fixture/tui-runtime"
@@ -73,6 +74,49 @@ test.each([
     const footer = lines.findIndex((line) => line.includes("copy c"))
     // The footer band has one row of top padding.
     expect(footer - body - 2).toBe(blank)
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("keeps a picker footer action and its shortcut together at 40 columns", async () => {
+  await using temporary = await tmpdir()
+  const app = await testRender(
+    () => (
+      <TestTuiContexts directory={temporary.path} paths={{ state: temporary.path }}>
+        <ConfigProvider config={createTuiResolvedConfig({ experimental: { "new-designs": true } })}>
+          <ThemeProvider mode="dark" source={emptyThemeSource}>
+            <Keymap.Provider>
+              <ToastProvider>
+                <DialogProvider>
+                  <DialogLayout
+                    header={<DialogHeader title="Pilih model" />}
+                    footer={{
+                      actions: {
+                        secondary: [{ title: "Hubungkan", key: "ctrl+a" }],
+                        primary: [{ title: "Favorit", key: "ctrl+f" }],
+                      },
+                    }}
+                  >
+                    <DialogBleed>
+                      <text>GLM 5.4</text>
+                    </DialogBleed>
+                  </DialogLayout>
+                </DialogProvider>
+              </ToastProvider>
+            </Keymap.Provider>
+          </ThemeProvider>
+        </ConfigProvider>
+      </TestTuiContexts>
+    ),
+    { width: 40, height: 16 },
+  )
+  try {
+    app.renderer.start()
+    const frame = await app.waitForFrame((value) => value.includes("Hubungkan ctrl+a"))
+    // The shortcut stays in the same block as its label; nothing wraps it onto another row.
+    expect(frame).toContain("Hubungkan ctrl+a")
+    for (const line of frame.split("\n")) expect(stringWidth(line)).toBeLessThanOrEqual(40)
   } finally {
     app.renderer.destroy()
   }

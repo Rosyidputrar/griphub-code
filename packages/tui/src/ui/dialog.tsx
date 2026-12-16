@@ -350,8 +350,9 @@ export function DialogFooter(props: DialogFooterProps) {
       paddingTop={band() ? 1 : undefined}
       paddingBottom={band() ? 1 : undefined}
       backgroundColor={band() ? theme.background.raised.high : undefined}
-      flexDirection="row"
+      flexDirection={newDesigns() && narrow() ? "column" : "row"}
       justifyContent="space-between"
+      alignItems={newDesigns() && narrow() ? "flex-start" : undefined}
       gap={newDesigns() ? 2 : undefined}
       flexShrink={0}
     >
@@ -367,7 +368,12 @@ export function DialogFooter(props: DialogFooterProps) {
         {content()}
         <For each={secondary()}>{(action) => <DialogFooterItem action={action} variant="secondary" />}</For>
       </box>
-      <box flexDirection="row" gap={newDesigns() ? 1 : 2} flexShrink={newDesigns() ? 0 : undefined}>
+      <box
+        flexDirection="row"
+        gap={newDesigns() ? 1 : 2}
+        flexShrink={newDesigns() ? 1 : undefined}
+        minWidth={newDesigns() ? 0 : undefined}
+      >
         <For each={primary()}>{(action) => <DialogFooterItem action={action} variant="primary" />}</For>
       </box>
     </box>
@@ -403,7 +409,8 @@ function DialogFooterItem(props: { action: DialogFooterAction; variant: "primary
       <box
         paddingLeft={1}
         paddingRight={1}
-        flexShrink={0}
+        flexShrink={newDesigns() ? 1 : 0}
+        minWidth={newDesigns() ? 0 : undefined}
         backgroundColor={
           hovered() && !props.action.disabled ? theme.background.action[props.variant].hovered : undefined
         }
@@ -411,7 +418,9 @@ function DialogFooterItem(props: { action: DialogFooterAction; variant: "primary
         onMouseOut={() => setHovered(false)}
         onMouseUp={trigger}
       >
-        <text>{label(theme.text.muted)}</text>
+        <text wrapMode="none" truncate>
+          {label(theme.text.muted)}
+        </text>
       </box>
     </Show>
   )

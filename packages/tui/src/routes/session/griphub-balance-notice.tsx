@@ -1,6 +1,14 @@
 import type { SessionMessageAssistant } from "@opencode/client"
 import { createMemo, type Accessor } from "solid-js"
-import { createGriphubUsage, formatCredits, type Snapshot } from "../../griphub-usage"
+import {
+  availableCredits,
+  balanceLastAgeLabel,
+  createGriphubUsage,
+  findModel,
+  formatCredits,
+  isBalanceStale,
+  type Snapshot,
+} from "../../griphub-usage"
 import { useTheme } from "../../context/theme"
 import { SplitBorder } from "../../ui/border"
 import { Link } from "../../ui/link"
@@ -9,9 +17,11 @@ export const GRIPHUB_TOP_UP_URL = "https://griphubrouter.web.id/portal"
 
 /** A step that stopped because this GripHub key ran out of credits, not another provider's quota. */
 export function isGriphubBalanceError(error: SessionMessageAssistant["error"], providerID: string) {
+  // Both the message and the status branch belong to GripHub; another provider must never borrow this notice.
+  if (providerID !== "griphub") return false
   if (!error) return false
   if (error.message.includes("Saldo kredit GripHub")) return true
-  return error.status === 402 && providerID === "griphub"
+  return error.status === 402
 }
 
 /**
@@ -28,9 +38,15 @@ export function GriphubBalanceNotice(props: {
   const balance = createMemo(() => {
     const value = snapshot()
     if (!value) return "Buka /usage untuk saldo terkini."
-    const floor = value.models.find((item) => item.id === props.message.model.id)?.floorCredits
+    const model = findModel(value.models, props.message.model.id, props.message.model.providerID)
+    const floor = model?.floorCredits
+    const net = availableCredits(value)
+    const stale = isBalanceStale(value, Date.now())
+    const age = stale ? balanceLastAgeLabel(value, Date.now()) : undefined
     const parts = [
-      value.balance === null ? undefined : `sisa ${formatCredits(value.balance)}`,
+      net === null
+        ? undefined
+        : `${stale ? "saldo terakhir" : "sisa"} ${formatCredits(net)}${age ? ` (${age})` : ""}`,
       floor == null ? undefined : `floor ${formatCredits(floor)}`,
     ].filter((part): part is string => part !== undefined)
     if (parts.length > 0) return parts.join(" · ")
