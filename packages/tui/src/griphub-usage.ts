@@ -44,6 +44,19 @@ export type Billing = {
   readonly sessions: Readonly<Record<string, SessionBilling>>
 }
 
+/** The portal outcome categories the TUI can show without reading an API body. */
+export type StatusState = "ok" | "auth" | "network" | "cloudflare" | "timeout" | "unknown"
+
+/** The last portal outcome, reduced to a category and times; it never carries an API body or key. */
+export type Status = {
+  readonly state: StatusState
+  readonly at: string
+  /** The last successful portal read, kept across later failures so the UI can say how old it is. */
+  readonly lastSuccessAt?: string
+  /** How long the portal asked the poller to wait, when it said. */
+  readonly retryAfterMs?: number
+}
+
 export type Snapshot = {
   /** When this snapshot was written; it is not the age of the balance. */
   readonly updatedAt: string
@@ -55,6 +68,12 @@ export type Snapshot = {
   readonly models: readonly Model[]
   /** Live request billing; absent in files written before the field existed. */
   readonly billing?: Billing
+  /** The last portal outcome; absent in files written before the field existed. */
+  readonly status?: Status
+  /** Credits promised to in-flight steps; absent when nothing was reserved. */
+  readonly reserved?: number
+  /** The balance left after `reserved`; absent when the balance is unknown. */
+  readonly available?: number
 }
 
 const FILE = "usage.json"
@@ -66,8 +85,13 @@ const POLL_INTERVAL = 5_000
 
 /** Past this age a balance is a last-known value instead of a live one. */
 export const BALANCE_MAX_AGE_MS = 10 * 60_000
+/** Home warns about expiring credits only this far ahead. */
+export const EXPIRY_WARN_MS = 7 * 24 * 60 * 60_000
+const DAY_MS = 24 * 60 * 60_000
+const STATUS_STATES: readonly StatusState[] = ["ok", "auth", "network", "cloudflare", "timeout", "unknown"]
 const rupiah = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 })
 const creditFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 })
+const expiryFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" })
 
 const isRecord = (input: unknown): input is Record<string, unknown> =>
   typeof input === "object" && input !== null && !Array.isArray(input)
@@ -146,10 +170,28 @@ function billing(input: unknown): Billing | undefined {
   }
 }
 
+/** The last portal outcome is optional: an unknown category or a missing time is absent data. */
+function status(input: unknown): Status | undefined {
+  if (!isRecord(input) || typeof input.at !== "string") return undefined
+  const state = STATUS_STATES.find((item) => item === input.state)
+  if (!state) return undefined
+  const lastSuccessAt = stringOrNull(input.lastSuccessAt)
+  const retryAfterMs = numberOrNull(input.retryAfterMs)
+  return {
+    state,
+    at: input.at,
+    ...(lastSuccessAt === null ? {} : { lastSuccessAt }),
+    ...(retryAfterMs === null ? {} : { retryAfterMs }),
+  }
+}
+
 /** Reads the written snapshot leniently: a malformed file is absent data, not a crash. */
 export function parse(input: unknown): Snapshot | undefined {
   if (!isRecord(input) || typeof input.updatedAt !== "string" || !Array.isArray(input.models)) return undefined
   const parsedBilling = billing(input.billing)
+  const parsedStatus = status(input.status)
+  const reserved = numberOrNull(input.reserved)
+  const available = numberOrNull(input.available)
   return {
     updatedAt: input.updatedAt,
     // Files written before the field existed report an unknown balance time, not the snapshot write time.
@@ -161,8 +203,11 @@ export function parse(input: unknown): Snapshot | undefined {
       const entry = model(item)
       return entry ? [entry] : []
     }),
-    // Keep the key absent when the file has no billing, so an older snapshot shape stays unchanged.
+    // Keep each key absent when the file does not have it, so an older snapshot shape stays unchanged.
     ...(parsedBilling ? { billing: parsedBilling } : {}),
+    ...(parsedStatus ? { status: parsedStatus } : {}),
+    ...(reserved === null ? {} : { reserved }),
+    ...(available === null ? {} : { available }),
   }
 }
 
@@ -206,6 +251,113 @@ export function balanceAge(snapshot: Pick<Snapshot, "balanceAt">, now: number): 
 export function isBalanceStale(snapshot: Pick<Snapshot, "balanceAt">, now: number) {
   const age = balanceAge(snapshot, now)
   return age === null || age >= BALANCE_MAX_AGE_MS
+}
+
+/** A compact age, e.g. `8 dtk` or `2 mnt`; callers append `lalu` when they want a sentence. */
+export function formatAge(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1_000))
+  if (seconds < 60) return `${seconds} dtk`
+  const minutes = Math.floor(seconds / 60)
+  return minutes < 60 ? `${minutes} mnt` : `${Math.floor(minutes / 60)} jam`
+}
+
+/**
+ * The age of the balance reading while it is still live, e.g. `8 dtk lalu`. A stale or untimed balance returns
+ * nothing so Home keeps the `saldo terakhir` wording instead of implying a fresh refresh.
+ */
+export function balanceAgeLabel(snapshot: { readonly balanceAt: string | null; readonly status?: Status }, now: number) {
+  // A failure time is not a balance time; only a successful outcome may fall back to `status.at`.
+  const at =
+    snapshot.balanceAt ??
+    snapshot.status?.lastSuccessAt ??
+    (snapshot.status?.state === "ok" ? snapshot.status.at : undefined)
+  if (!at) return undefined
+  const parsed = Date.parse(at)
+  if (!Number.isFinite(parsed)) return undefined
+  const age = Math.max(0, now - parsed)
+  return age >= BALANCE_MAX_AGE_MS ? undefined : `${formatAge(age)} lalu`
+}
+
+/** `/usage` says when the reading happened even after it aged out of the live window. */
+export function balanceUpdatedLabel(snapshot: { readonly balanceAt: string | null; readonly status?: Status }, now: number) {
+  const at =
+    snapshot.balanceAt ??
+    snapshot.status?.lastSuccessAt ??
+    (snapshot.status?.state === "ok" ? snapshot.status.at : undefined)
+  if (!at) return undefined
+  const parsed = Date.parse(at)
+  if (!Number.isFinite(parsed)) return undefined
+  return `diperbarui ${formatAge(Math.max(0, now - parsed))} lalu`
+}
+
+/** The portal failure Home and `/usage` name; `undefined` when the last outcome is usable. */
+export function portalError(status: Status | undefined) {
+  if (!status || status.state === "ok") return undefined
+  if (status.state === "auth") return "key ditolak — /connect"
+  if (status.state === "network" && status.retryAfterMs !== undefined) return "mencoba lagi…"
+  if (status.state === "cloudflare") return "portal memblokir permintaan"
+  return "portal tidak terjangkau"
+}
+
+export type ExpiryNotice = {
+  /** `week` is the first warning at seven days; `soon` is the urgent one at three. */
+  readonly stage: "week" | "soon"
+  readonly expiresAt: string
+  readonly days: number
+}
+
+/** Credits expiring within a week, as a stage the UI and toast can act on; nothing when the date is absent or far. */
+export function expiryNotice(snapshot: Pick<Snapshot, "creditExpiresAt">, now: number): ExpiryNotice | undefined {
+  if (!snapshot.creditExpiresAt) return undefined
+  const at = Date.parse(snapshot.creditExpiresAt)
+  if (!Number.isFinite(at)) return undefined
+  const days = Math.ceil((at - now) / DAY_MS)
+  if (days > EXPIRY_WARN_MS / DAY_MS) return undefined
+  return { stage: days <= 3 ? "soon" : "week", expiresAt: snapshot.creditExpiresAt, days }
+}
+
+/** Home shows `hangus 12 Jan (3 hari)` and drops the countdown when a narrow line cannot fit it. */
+export function expiryLabel(
+  snapshot: Pick<Snapshot, "creditExpiresAt">,
+  now: number,
+  compact = false,
+) {
+  const notice = expiryNotice(snapshot, now)
+  if (!notice) return undefined
+  const date = expiryFormat.format(Date.parse(notice.expiresAt))
+  if (compact) return `hangus ${date}`
+  if (notice.days <= 0) return `hangus ${date} (lewat)`
+  if (notice.days === 1) return `hangus ${date} (besok)`
+  return `hangus ${date} (${notice.days} hari)`
+}
+
+/** The portal discount on credits, when it offers one. */
+export function discountLabel(snapshot: Pick<Snapshot, "discountRate">) {
+  const rate = snapshot.discountRate
+  return rate !== null && rate > 0 ? `diskon ${Math.round(rate * 100)}%` : undefined
+}
+
+export type ExpiryNoticeState = {
+  /** The last day a toast fired, so neither stage stacks twice in one day. */
+  readonly day: string
+  /** The credit date the stages belong to; a new expiry date starts the warnings over. */
+  readonly expiresAt: string
+  readonly stages: readonly string[]
+}
+
+/**
+ * Whether the expiry toast still owes a notification. Each stage fires once per expiry date, and the day keeps a
+ * relaunch on the same day from repeating it; the three-day stage still follows the seven-day one.
+ */
+export function expiryNoticeDue(
+  state: ExpiryNoticeState | undefined,
+  notice: ExpiryNotice | undefined,
+  day: string,
+) {
+  if (!notice) return false
+  if (state?.expiresAt !== notice.expiresAt) return true
+  if (state.stages.includes(notice.stage)) return false
+  return state.day !== day
 }
 
 /** The accepted snapshot and the `updatedAt` watermark used to keep polling monotonic. */

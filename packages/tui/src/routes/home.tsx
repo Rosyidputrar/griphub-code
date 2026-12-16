@@ -19,8 +19,25 @@ import { FadeInText } from "../component/fade-in-text"
 import { Stack } from "../design/primitives"
 import { densityFor, gap, measureFor, space } from "../design/tokens"
 import { copy } from "../copy"
-import { createGriphubUsage, formatCredits, formatRequestCharge, formatRupiah, health, isBalanceStale, type Snapshot } from "../griphub-usage"
+import {
+  balanceAgeLabel,
+  createGriphubUsage,
+  discountLabel,
+  expiryLabel,
+  expiryNotice,
+  expiryNoticeDue,
+  formatCredits,
+  formatRequestCharge,
+  formatRupiah,
+  health,
+  isBalanceStale,
+  portalError,
+  type Snapshot,
+} from "../griphub-usage"
 import { stringWidth } from "../util/string-width"
+import { useStorage } from "../context/storage"
+import { Keymap } from "../context/keymap"
+import { useToast } from "../ui/toast"
 
 type Connection = "connected" | "disconnected" | "checking"
 
@@ -49,6 +66,14 @@ export function Home() {
   const theme = useTheme()
   const update = useUpdateNotification()
   const usage = createGriphubUsage()
+  const toast = useToast()
+  const keymap = Keymap.use()
+  const [expiryState, setExpiryState] = useStorage().store<{ day: string; expiresAt: string; stages: string[] }>(
+    "griphub-expiry",
+    { initial: { day: "", expiresAt: "", stages: [] } },
+  )
+  // The storage write lands a few milliseconds later, so this also blocks a second poll from repeating the toast.
+  const notified = new Set<string>()
   const [logoWidth, setLogoWidth] = createSignal(0)
   // Global MCP elicitations can arrive without a session route, so keep them reachable from Home.
   const currentLocation = () => route.location ?? data.location.default()
@@ -112,6 +137,34 @@ export function Home() {
     if (r.current.text !== text) return
     sent = true
     r.submit()
+  })
+
+  // Warn about expiring credits at most once a day per stage, so the notice survives relaunches without nagging.
+  createEffect(() => {
+    const value = usage()
+    if (!value) return
+    const now = Date.now()
+    const notice = expiryNotice(value, now)
+    const date = new Date(now)
+    const day = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`
+    if (!notice || !expiryNoticeDue(expiryState, notice, day)) return
+    const key = `${day}:${notice.stage}`
+    if (notified.has(key)) return
+    notified.add(key)
+    toast.show({
+      title: notice.days <= 0 ? "Kredit GripHub sudah hangus" : `Kredit hangus ${notice.days} hari lagi`,
+      message: `${expiryLabel(value, now, true)} · lihat /usage`,
+      variant: notice.stage === "soon" ? "warning" : "info",
+      action: { label: "Lihat saldo", run: () => keymap.dispatch("usage.show") },
+    })
+    void setExpiryState((draft) => {
+      if (draft.expiresAt !== notice.expiresAt) {
+        draft.expiresAt = notice.expiresAt
+        draft.stages = []
+      }
+      draft.day = day
+      draft.stages = [...draft.stages, notice.stage].slice(-4)
+    }).catch(() => undefined)
   })
 
   return (
@@ -189,6 +242,15 @@ export function Home() {
   )
 }
 
+type StatusKeep = {
+  expiry: "full" | "short" | false
+  discount: boolean
+  age: boolean
+  rupiah: boolean
+  last: boolean
+  tail: boolean
+}
+
 export function GriphubStatus(props: {
   usage?: Snapshot
   model?: string
@@ -204,6 +266,7 @@ export function GriphubStatus(props: {
         const balance = () => usage().balance
         const stale = () => isBalanceStale(usage(), Date.now())
         const icon = () => (state() === "up" ? "● up" : "○ down")
+        const failure = () => portalError(usage().status)
         // No live reading yet: say we are waiting instead of presenting an unknown balance as final.
         const label = () => {
           const value = balance()
@@ -214,48 +277,91 @@ export function GriphubStatus(props: {
           const request = usage().billing?.requests[0]
           return request ? `terakhir ${formatRequestCharge(request)}` : undefined
         }
+        const age = () => balanceAgeLabel(usage(), Date.now())
+        const expiry = () => expiryLabel(usage(), Date.now())
+        const expiryCompact = () => expiryLabel(usage(), Date.now(), true)
+        const discount = () => discountLabel(usage())
         const width = () => dimensions().width - (dimensions().width < 44 ? 2 : 4)
-        const append = (keep: { rupiah: boolean; last: boolean; tail: boolean }) => {
+        const append = (keep: StatusKeep) => {
           const value = balance()
-          const parts = [
-            keep.rupiah && value !== null ? `${stale() ? "/" : "·"} ${formatRupiah(value)}` : undefined,
-            keep.last ? last() : undefined,
-            keep.tail ? props.model : undefined,
-            keep.tail ? props.effort : undefined,
+          // Stale rupiah is the last-known conversion, so only that part uses `/`; the rest stay a ` · ` list.
+          const parts: Array<[string | undefined, "/" | "·"]> = [
+            [keep.expiry === "full" ? expiry() : keep.expiry === "short" ? expiryCompact() : undefined, "·"],
+            [keep.discount ? discount() : undefined, "·"],
+            [keep.age ? age() : undefined, "·"],
+            [keep.rupiah && value !== null ? formatRupiah(value) : undefined, stale() ? "/" : "·"],
+            [keep.last ? last() : undefined, "·"],
+            [keep.tail ? props.model : undefined, "·"],
+            [keep.tail ? props.effort : undefined, "·"],
           ]
-          return parts.flatMap((part) => (part ? [` ${part}`] : [])).join(" ·")
+          return parts.flatMap(([text, mark]) => (text ? [` ${mark} ${text}`] : [])).join("")
         }
-        // The newest request goes first, then the rupiah conversion, then the model and effort.
-        const candidates = [
-          { rupiah: true, last: true, tail: true },
-          { rupiah: true, last: false, tail: true },
-          { rupiah: true, last: false, tail: false },
-          { rupiah: false, last: false, tail: true },
-          { rupiah: false, last: false, tail: false },
-        ] as const
-        const shown = () =>
-          candidates.find((option) => stringWidth(`${icon()} · ${label()}${append(option)}`) <= width()) ??
-          candidates[candidates.length - 1]
+        // Expiry and discount outrank the rupiah conversion, then the age and request, then the model tail.
+        // The compact expiry lets a 40-column line keep the warning after the countdown no longer fits.
+        const shown = () => {
+          const base: StatusKeep = {
+            expiry: expiry() ? "full" : false,
+            discount: !!discount(),
+            age: !!age(),
+            rupiah: balance() !== null,
+            last: !!last(),
+            tail: !!(props.model || props.effort),
+          }
+          const candidates: StatusKeep[] = [
+            base,
+            { ...base, tail: false },
+            { ...base, tail: false, last: false },
+            { ...base, tail: false, last: false, age: false },
+            { ...base, tail: false, last: false, age: false, rupiah: false },
+            { ...base, tail: false, last: false, age: false, rupiah: false, discount: false },
+            {
+              ...base,
+              tail: false,
+              last: false,
+              age: false,
+              rupiah: false,
+              discount: false,
+              expiry: expiryCompact() ? "short" : false,
+            },
+            { ...base, tail: false, last: false, age: false, rupiah: false, discount: false, expiry: false },
+          ]
+          return (
+            candidates.find((option) => stringWidth(`${icon()} · ${label()}${append(option)}`) <= width()) ??
+            candidates[candidates.length - 1]
+          )
+        }
         return (
-          <text fg={theme.text.muted}>
-            <span
-              style={{
-                fg: state() === "up" ? theme.text.feedback.success.base : theme.text.feedback.error.base,
-              }}
-            >
-              {icon()}
-            </span>
-            {/* The theme has no money role yet, so a live balance maps to warning; a stale one stays muted. */}
-            {" · "}
-            <span
-              style={{
-                fg: balance() !== null && !stale() ? theme.text.feedback.warning.base : theme.text.muted,
-              }}
-            >
-              {label()}
-            </span>
-            {append(shown())}
-          </text>
+          <>
+            <Show when={failure()}>
+              {(message) => (
+                <text fg={theme.text.muted}>
+                  <span style={{ fg: theme.text.feedback.error.base }}>○</span>
+                  {` ${message()}`}
+                </text>
+              )}
+            </Show>
+            <Show when={!failure()}>
+              <text fg={theme.text.muted}>
+                <span
+                  style={{
+                    fg: state() === "up" ? theme.text.feedback.success.base : theme.text.feedback.error.base,
+                  }}
+                >
+                  {icon()}
+                </span>
+                {/* The theme has no money role yet, so a live balance maps to warning; a stale one stays muted. */}
+                {" · "}
+                <span
+                  style={{
+                    fg: balance() !== null && !stale() ? theme.text.feedback.warning.base : theme.text.muted,
+                  }}
+                >
+                  {label()}
+                </span>
+                {append(shown())}
+              </text>
+            </Show>
+          </>
         )
       }}
     </Show>

@@ -12,10 +12,13 @@ import { useTerminalDimensions } from "../util/terminal-dimensions"
 import { truncateWidth } from "../util/locale"
 import { stringWidth } from "../util/string-width"
 import {
+  balanceUpdatedLabel,
   createGriphubUsage,
+  discountLabel,
   formatCredits,
   formatRupiah,
   isBalanceStale,
+  portalError,
   type BillingRequest,
   type Snapshot,
 } from "../griphub-usage"
@@ -217,10 +220,9 @@ function DialogGriphubUsage(props: { snapshot?: Snapshot | null; sessionID?: str
     if (!value) return undefined
     const expiry = value.creditExpiresAt
     const at = expiry ? Date.parse(expiry) : Number.NaN
-    const discount = value.discountRate
     return [
       Number.isFinite(at) ? `hangus ${expiryFormat.format(at)}` : undefined,
-      discount !== null && discount > 0 ? `diskon ${Math.round(discount * 100)}%` : undefined,
+      discountLabel(value),
     ]
       .filter(Boolean)
       .join(" · ")
@@ -230,10 +232,31 @@ function DialogGriphubUsage(props: { snapshot?: Snapshot | null; sessionID?: str
     const billing = id ? usage()?.billing?.sessions[id] : undefined
     return billing ? `sesi ini ${billing.exact ? "" : "≈"}${formatCredits(billing.credits)}` : undefined
   }
+  const banner = () => portalError(usage()?.status)
+  const detail = () => {
+    const value = usage()
+    if (!value) return undefined
+    return [
+      balanceUpdatedLabel(value, Date.now()),
+      value.available === undefined ? undefined : `tersedia ${formatCredits(value.available)}`,
+      value.reserved === undefined || value.reserved <= 0 ? undefined : `${formatCredits(value.reserved)} direservasi`,
+    ]
+      .filter(Boolean)
+      .join(" · ")
+  }
 
   return (
     <DialogLayout header={<DialogHeader title="Pemakaian GripHub" />}>
       <box gap={1}>
+        <Show when={banner()}>
+          {(line) => (
+            <box flexShrink={0}>
+              <text fg={theme.text.feedback.error.base} wrapMode="word">
+                ⚠ {line()}
+              </text>
+            </box>
+          )}
+        </Show>
         <box flexShrink={0}>
           <text fg={theme.text.base} attributes={TextAttributes.BOLD} wrapMode="word">
             {balance()}
@@ -246,6 +269,13 @@ function DialogGriphubUsage(props: { snapshot?: Snapshot | null; sessionID?: str
             )}
           </Show>
           <Show when={session()}>
+            {(line) => (
+              <text fg={theme.text.muted} wrapMode="word">
+                {line()}
+              </text>
+            )}
+          </Show>
+          <Show when={detail()}>
             {(line) => (
               <text fg={theme.text.muted} wrapMode="word">
                 {line()}

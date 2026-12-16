@@ -113,6 +113,51 @@ test("shows a live balance without the stale label", async () => {
   expect(requestRow(floorRequest, 40).floor).toBe("floor")
 })
 
+test("banners a rejected key with the reading age and reserved credits", async () => {
+  const base = snapshot({ stale: false, requests: [volumeRequest] })
+  const rejected: Snapshot = {
+    ...base,
+    status: {
+      state: "auth",
+      at: new Date().toISOString(),
+      ...(base.balanceAt ? { lastSuccessAt: base.balanceAt } : {}),
+    },
+    reserved: 0.6,
+    available: 45.44,
+  }
+  await using setup = await renderLocal({ models: [griphub], fetch: signedOut })
+  setup.resize(80, 30)
+  setup.dialog.replace(() => <DialogUsage snapshot={rejected} />)
+  await until(async () => {
+    await setup.renderOnce()
+    return setup.captureCharFrame().includes("Dashboard GripHub")
+  })
+
+  const frame = setup.captureCharFrame()
+  expect(frame).toContain("⚠ key ditolak — /connect")
+  expect(frame).toContain("diperbarui")
+  expect(frame).toContain("tersedia 45,44 kr")
+  expect(frame).toContain("0,6 kr direservasi")
+})
+
+test("names an unreachable portal and its retry state", async () => {
+  const base = snapshot({ stale: true })
+  const offline: Snapshot = {
+    ...base,
+    status: { state: "network", at: new Date().toISOString(), retryAfterMs: 30_000 },
+  }
+  await using setup = await renderLocal({ models: [griphub], fetch: signedOut })
+  setup.dialog.replace(() => <DialogUsage snapshot={offline} />)
+  await until(async () => {
+    await setup.renderOnce()
+    return setup.captureCharFrame().includes("Dashboard GripHub")
+  })
+
+  const frame = setup.captureCharFrame()
+  expect(frame).toContain("⚠ mencoba lagi…")
+  expect(frame).toContain("saldo terakhir 46,04 kr")
+})
+
 test("renders without billing data", async () => {
   await using setup = await renderLocal({ models: [griphub], fetch: signedOut })
   setup.dialog.replace(() => <DialogUsage snapshot={snapshot({ stale: false })} />)

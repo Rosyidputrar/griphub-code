@@ -360,6 +360,22 @@ test("a stale balance in the prompt footer is labeled instead of shown as live",
   }
 })
 
+test("a rejected key marks the remaining balance as unknown instead of live", async () => {
+  const snapshot: Snapshot = {
+    ...billedSnapshot({ credits: 0.12, exact: true, charge: 0.1, atFloor: true }),
+    status: { state: "auth", at: new Date().toISOString() },
+  }
+  const app = await billedFrame(snapshot, 80)
+  try {
+    await app.renderOnce()
+    const frame = app.captureCharFrame()
+    expect(frame).toContain("sesi 0,12 kr · terakhir 0,1 kr (floor) · sisa ?")
+    expect(frame).not.toContain("sisa 45,44")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
 test("a narrow footer keeps the session total and balance before the last request", async () => {
   const app = await billedFrame(billedSnapshot({ credits: 0.12, exact: true, charge: 0.1, atFloor: true }), 40)
   try {

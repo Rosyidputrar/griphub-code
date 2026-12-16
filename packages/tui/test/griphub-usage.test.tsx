@@ -6,18 +6,27 @@ import { ThemeProvider } from "../src/context/theme"
 import {
   accept,
   balanceAge,
+  balanceAgeLabel,
+  balanceUpdatedLabel,
   BALANCE_MAX_AGE_MS,
+  discountLabel,
+  expiryLabel,
+  expiryNotice,
+  expiryNoticeDue,
   formatCredits,
   formatRupiah,
   health,
   initial,
   isBalanceStale,
   parse,
+  portalError,
   read,
   type Billing,
   type Snapshot,
+  type Status,
 } from "../src/griphub-usage"
 import { GriphubStatus } from "../src/routes/home"
+import { stringWidth } from "../src/util/string-width"
 import { emptyThemeSource, tmpdir } from "./fixture/fixture"
 import { TestTuiContexts } from "./fixture/tui-environment"
 import { createTuiResolvedConfig } from "./fixture/tui-runtime"
@@ -30,7 +39,7 @@ const snapshot: Snapshot = {
   updatedAt: new Date(now).toISOString(),
   balanceAt: freshBalance,
   balance: 46.5,
-  discountRate: 0.9,
+  discountRate: null,
   creditExpiresAt: null,
   models: [{ id: "glm-5.4", healthy: true, creditsPerMillion: 2, floorCredits: 1 }],
 }
@@ -65,6 +74,13 @@ const billing: Billing = {
 }
 
 const billable: Snapshot = { ...snapshot, balance: 45.44, billing }
+
+function portalSnapshot(state: Status["state"], status: Partial<Status> = {}): Snapshot {
+  return {
+    ...snapshot,
+    status: { state, at: new Date(now).toISOString(), ...status },
+  }
+}
 
 async function frame(
   usage?: Snapshot,
@@ -254,6 +270,82 @@ test("balance age marks ten minutes as stale and an absent time as unknown", () 
   expect(isBalanceStale({ balanceAt: null }, at)).toBe(true)
 })
 
+test("parse keeps portal status, reserved and available while older files stay valid", () => {
+  const status: Status = { state: "network", at: new Date(now).toISOString(), retryAfterMs: 30_000 }
+  const current: Snapshot = { ...snapshot, status, reserved: 0.6, available: 45.9 }
+  expect(parse(current)).toEqual(current)
+  // An older file without the new fields stays valid and keeps the old shape.
+  expect(parse(snapshot)).not.toHaveProperty("status")
+  expect(parse(snapshot)).not.toHaveProperty("reserved")
+  expect(parse(snapshot)).not.toHaveProperty("available")
+  // A broken category, a missing time or a non-number reservation is absent data, not a crash.
+  expect(parse({ ...snapshot, status: { state: "weird", at: new Date(now).toISOString() } })?.status).toBeUndefined()
+  expect(parse({ ...snapshot, status: { state: "auth" } })?.status).toBeUndefined()
+  expect(parse({ ...snapshot, reserved: "0.6", available: null })?.reserved).toBeUndefined()
+  expect(parse({ ...snapshot, status: { state: "ok", at: new Date(now).toISOString(), extra: "body" } })?.status)
+    .toEqual({ state: "ok", at: new Date(now).toISOString() })
+})
+
+test("balance age labels stay live only inside the ten-minute window", () => {
+  const at = Date.parse(freshBalance)
+  expect(balanceAgeLabel({ balanceAt: freshBalance }, at + 8_000)).toBe("8 dtk lalu")
+  expect(balanceAgeLabel({ balanceAt: freshBalance }, at + 2 * 60_000)).toBe("2 mnt lalu")
+  expect(balanceAgeLabel({ balanceAt: freshBalance }, at + BALANCE_MAX_AGE_MS)).toBeUndefined()
+  expect(balanceAgeLabel({ balanceAt: null }, at)).toBeUndefined()
+  expect(balanceAgeLabel({ balanceAt: null, status: { state: "ok", at: freshBalance } }, at + 1_000)).toBe("1 dtk lalu")
+  expect(balanceUpdatedLabel({ balanceAt: freshBalance }, at + 2 * 3_600_000)).toBe("diperbarui 2 jam lalu")
+  expect(balanceUpdatedLabel({ balanceAt: null }, at)).toBeUndefined()
+  // A failure time is not a balance time.
+  expect(balanceUpdatedLabel({ balanceAt: null, status: { state: "auth", at: freshBalance } }, at)).toBeUndefined()
+})
+
+test("expiry and discount labels follow the seven-day warning window", () => {
+  const later = (days: number) => new Date(now + days * 24 * 60 * 60_000).toISOString()
+  expect(expiryLabel({ creditExpiresAt: later(3) }, now)).toMatch(/^hangus \d+ \S+ \(3 hari\)$/)
+  expect(expiryLabel({ creditExpiresAt: later(3) }, now, true)).toMatch(/^hangus \d+ \S+$/)
+  expect(expiryLabel({ creditExpiresAt: later(8) }, now)).toBeUndefined()
+  expect(expiryLabel({ creditExpiresAt: later(-1) }, now)).toMatch(/\(lewat\)$/)
+  expect(discountLabel({ discountRate: 0.03 })).toBe("diskon 3%")
+  expect(discountLabel({ discountRate: null })).toBeUndefined()
+  expect(discountLabel({ discountRate: 0 })).toBeUndefined()
+})
+
+test("the expiry notice fires once a day and upgrades at three days", () => {
+  const later = (days: number) => new Date(now + days * 24 * 60 * 60_000).toISOString()
+  // Both warnings describe the same credit; only the stage and day count differ.
+  const expiresAt = later(3)
+  const week = { stage: "week", expiresAt, days: 6 } as const
+  const soon = { stage: "soon", expiresAt, days: 2 } as const
+  expect(expiryNotice({ creditExpiresAt: later(6) }, now)?.stage).toBe("week")
+  expect(expiryNotice({ creditExpiresAt: later(2) }, now)?.stage).toBe("soon")
+  expect(expiryNotice({ creditExpiresAt: later(9) }, now)).toBeUndefined()
+  expect(expiryNotice({ creditExpiresAt: null }, now)).toBeUndefined()
+  const state = { day: "2026-12-16", expiresAt: week.expiresAt, stages: ["week"] }
+  expect(expiryNoticeDue(undefined, week, "2026-12-16")).toBe(true)
+  expect(expiryNoticeDue(state, week, "2026-12-16")).toBe(false)
+  // The stage fires once for this credit date, not once a day for a week.
+  expect(expiryNoticeDue(state, week, "2026-12-17")).toBe(false)
+  // A different expiry date is a different credit and starts the warnings over.
+  expect(expiryNoticeDue({ ...state, expiresAt: later(30) }, week, "2026-12-16")).toBe(true)
+  // The three-day warning is a second, more urgent notice, not a repeat of the seven-day one.
+  expect(expiryNoticeDue(state, soon, "2026-12-17")).toBe(true)
+  expect(expiryNoticeDue({ ...state, stages: ["week", "soon"] }, soon, "2026-12-17")).toBe(false)
+  // Neither stage may stack twice on the day already used.
+  expect(expiryNoticeDue(state, soon, "2026-12-16")).toBe(false)
+})
+
+test("portal failures map to one short line", () => {
+  const at = new Date(now).toISOString()
+  expect(portalError(undefined)).toBeUndefined()
+  expect(portalError({ state: "ok", at })).toBeUndefined()
+  expect(portalError({ state: "auth", at })).toBe("key ditolak — /connect")
+  expect(portalError({ state: "network", at })).toBe("portal tidak terjangkau")
+  expect(portalError({ state: "network", at, retryAfterMs: 30_000 })).toBe("mencoba lagi…")
+  expect(portalError({ state: "timeout", at })).toBe("portal tidak terjangkau")
+  expect(portalError({ state: "cloudflare", at })).toBe("portal memblokir permintaan")
+  expect(portalError({ state: "unknown", at })).toBe("portal tidak terjangkau")
+})
+
 test("the status line shows the balance and health from a snapshot", async () => {
   const output = await frame(snapshot)
   expect(output).toContain("● up")
@@ -282,19 +374,56 @@ test("an unfinished integration check is named without inventing a balance", asy
   expect((await frame(undefined, { connection: "checking" })).trim()).toBe("○ memeriksa GripHub…")
 })
 
+test("a rejected key says /connect instead of a balance that never loads", async () => {
+  for (const width of [80, 40]) {
+    const output = await frame(portalSnapshot("auth"), {}, width)
+    expect(output.trim()).toBe("○ key ditolak — /connect")
+    expect(output).not.toContain("saldo")
+    expect(output).not.toContain("memuat")
+  }
+})
+
+test("portal failures name the outage and the retry state", async () => {
+  expect((await frame(portalSnapshot("network"))).trim()).toBe("○ portal tidak terjangkau")
+  expect((await frame(portalSnapshot("network", { retryAfterMs: 30_000 }))).trim()).toBe("○ mencoba lagi…")
+  expect((await frame(portalSnapshot("timeout"), {}, 40)).trim()).toBe("○ portal tidak terjangkau")
+  expect((await frame(portalSnapshot("cloudflare"), {}, 40)).trim()).toBe("○ portal memblokir permintaan")
+})
+
+test("a fresh balance shows how old the reading is", async () => {
+  const fresh: Snapshot = { ...snapshot, balanceAt: new Date(Date.now() - 8_000).toISOString() }
+  expect((await frame(fresh)).trim()).toContain("saldo 46,5 kr · 8 dtk lalu")
+})
+
+test("expiry and discount follow the balance and keep 40 columns inside the terminal", async () => {
+  const later = (days: number) => new Date(Date.now() + days * 24 * 60 * 60_000).toISOString()
+  const expiring: Snapshot = { ...snapshot, discountRate: 0.03, creditExpiresAt: later(3) }
+  const wide = (await frame(expiring)).trim()
+  expect(wide).toContain("saldo 46,5 kr")
+  expect(wide).toContain("(3 hari)")
+  expect(wide).toContain("diskon 3%")
+  expect(stringWidth(wide)).toBeLessThanOrEqual(76)
+  const narrow = (await frame(expiring, {}, 40)).trim()
+  expect(narrow).toContain("saldo 46,5 kr")
+  expect(narrow).toContain("hangus")
+  expect(narrow).not.toContain("(3 hari)")
+  expect(narrow).not.toContain("diskon")
+  expect(stringWidth(narrow)).toBeLessThanOrEqual(38)
+})
+
 test("the status line appends the selected model and effort", async () => {
   const output = await frame(snapshot, { model: "glm-5.4", effort: "high" })
-  expect(output.trim()).toBe("● up · saldo 46,5 kr · Rp13.950 · glm-5.4 · high")
+  expect(output.trim()).toBe("● up · saldo 46,5 kr · 1 mnt lalu · Rp13.950 · glm-5.4 · high")
 })
 
 test("unknown model and effort are omitted from the status line", async () => {
   const output = await frame(snapshot)
-  expect(output.trim()).toBe("● up · saldo 46,5 kr · Rp13.950")
+  expect(output.trim()).toBe("● up · saldo 46,5 kr · 1 mnt lalu · Rp13.950")
 })
 
 test("the status line appends the newest request after a fresh balance", async () => {
   expect((await frame(billable)).trim()).toBe(
-    "● up · saldo 45,44 kr · Rp13.632 · terakhir 0,1 kr (floor)",
+    "● up · saldo 45,44 kr · 1 mnt lalu · Rp13.632 · terakhir 0,1 kr (floor)",
   )
 })
 
@@ -326,7 +455,7 @@ test("a request that did not hit the floor has no floor tag", async () => {
       requests: [{ ...billingRequest, creditsCharged: 0.25, floorMinimum: 0.1, atFloor: false }],
     },
   }
-  expect((await frame(plain)).trim()).toBe("● up · saldo 45,44 kr · Rp13.632 · terakhir 0,25 kr")
+  expect((await frame(plain)).trim()).toBe("● up · saldo 45,44 kr · 1 mnt lalu · Rp13.632 · terakhir 0,25 kr")
 })
 
 test("an old balance reads as a last-known value, and the selected model sets health", async () => {

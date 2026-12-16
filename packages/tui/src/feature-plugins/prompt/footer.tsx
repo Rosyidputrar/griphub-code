@@ -54,6 +54,8 @@ export function PromptFooter(props: {
     const credits = (cost * GRIPHUB_USD_IDR) / CREDIT_RUPIAH
     const remaining = snapshot?.balance
     const stale = snapshot ? isBalanceStale(snapshot, Date.now()) : false
+    // A rejected key or unreachable portal means the balance is unknown right now, not a live `sisa` value.
+    const failed = snapshot?.status !== undefined && snapshot.status.state !== "ok"
     return promptFooterStatus({
       width: dimensions().width,
       context: context ? formatContextUsage(context.tokens, context.percent) : undefined,
@@ -66,8 +68,9 @@ export function PromptFooter(props: {
       last: last ? `terakhir ${formatRequestCharge(last)}` : undefined,
       // The floor is per request in billing mode; the old estimate only knows the session's model floor.
       floor: !billing && floor !== undefined ? `min ${formatCredits(floor, false)}/req` : undefined,
-      balance:
-        remaining == null
+      balance: failed
+        ? "sisa ?"
+        : remaining == null
           ? undefined
           : stale
             ? // The unit is already clear from the session total, and `(basi)` keeps the narrow footer honest.
