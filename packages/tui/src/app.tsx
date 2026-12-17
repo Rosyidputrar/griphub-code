@@ -600,16 +600,16 @@ function App() {
       if (status.status === "needs_auth")
         toast.show({
           variant: "warning",
-          title: "MCP server needs authentication",
-          message: `Connect "${server.name}" to use its tools.`,
-          action: { label: "Open MCP servers", run: () => keymap.dispatch("mcp.list") },
+          title: "Server MCP perlu autentikasi",
+          message: `Hubungkan "${server.name}" untuk memakai tool-nya.`,
+          action: { label: "Buka server MCP", run: () => keymap.dispatch("mcp.list") },
         })
       else
         toast.show({
           variant: "error",
-          title: `MCP server failed: ${server.name}`,
-          message: "Run /mcps to view details.",
-          action: { label: "Open MCP servers", run: () => keymap.dispatch("mcp.list") },
+          title: `Server MCP gagal: ${server.name}`,
+          message: "Jalankan /mcps untuk melihat detail.",
+          action: { label: "Buka server MCP", run: () => keymap.dispatch("mcp.list") },
         })
     }
   })
@@ -635,7 +635,7 @@ function App() {
 
     await clipboard
       .write(text)
-      .then(() => toast.show({ message: "Copied to clipboard", variant: "info" }))
+      .then(() => toast.show({ message: "Disalin ke clipboard", variant: "info" }))
       .catch(toast.error)
 
     renderer.clearSelection()
@@ -703,7 +703,7 @@ function App() {
         if (!providerID || !modelID)
           return toast.show({
             variant: "warning",
-            message: `Invalid model format: ${args.model}`,
+            message: `Format model tidak valid: ${args.model}`,
             duration: 3000,
           })
         local.model.set({ providerID, modelID }, { recent: true })
@@ -1120,11 +1120,11 @@ function App() {
                 const restart = client.restart
                 if (!restart) return
                 dialog.clear()
-                toast.show({ variant: "info", message: "Restarting service…", duration: 30000 })
+                toast.show({ variant: "info", message: "Memulai ulang layanan…", duration: 30000 })
                 // restart resolves once the replacement service is healthy; the
                 // event stream reattaches through the reconnect loop.
                 await restart()
-                  .then(() => toast.show({ variant: "success", message: "Service restarted" }))
+                  .then(() => toast.show({ variant: "success", message: "Layanan dimulai ulang" }))
                   .catch(toast.error)
               },
               category: "Sistem",
@@ -1137,11 +1137,11 @@ function App() {
         slash: { name: "reload" },
         run: async () => {
           dialog.clear()
-          toast.show({ variant: "info", message: "Reloading configuration…", duration: 30000 })
+          toast.show({ variant: "info", message: "Memuat ulang konfigurasi…", duration: 30000 })
           await client.api.location
             .reload()
             .then(() => {
-              toast.show({ variant: "success", message: "Configuration reloaded" })
+              toast.show({ variant: "success", message: "Konfigurasi dimuat ulang" })
             })
             .catch(toast.error)
         },
@@ -1416,7 +1416,7 @@ function App() {
       route.navigate({ type: "home" })
       toast.show({
         variant: "info",
-        message: title ? `Session "${title}" was deleted` : "The current session was deleted",
+        message: title ? `Sesi "${title}" dihapus` : "Sesi saat ini dihapus",
       })
     }
   })

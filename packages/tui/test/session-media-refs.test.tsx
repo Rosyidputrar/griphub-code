@@ -181,7 +181,7 @@ async function undoLast(app: App) {
 async function undoQueued(app: App) {
   app.mockInput.pressKey("x", { ctrl: true })
   app.mockInput.pressKey("q")
-  await app.waitForFrame((frame) => frame.includes("Queued prompts"))
+  await app.waitForFrame((frame) => frame.includes("Prompt antrean"))
   app.mockInput.pressKey("u", { ctrl: true })
   await app.waitForFrame(() => true)
 }
@@ -190,7 +190,7 @@ async function undoQueued(app: App) {
 async function messageAction(app: App, action: string) {
   await app.mockInput.typeText("/timeline")
   app.mockInput.pressEnter()
-  await app.waitForFrame((frame) => frame.includes("Jump to message") || frame.includes("Timeline"))
+  await app.waitForFrame((frame) => frame.includes("Lompat ke pesan") || frame.includes("Timeline"))
   app.mockInput.pressEnter()
   await app.waitForFrame((frame) => frame.includes(action))
   await app.mockInput.typeText(action)
@@ -339,7 +339,7 @@ test("a revert the server refuses leaves the composer as it was", async () => {
   await using app = await openSession({
     respond: { [REVERT]: () => json({ name: "BusyError", data: {} }, { status: 409 }) },
   })
-  await messageAction(app, "Revert")
+  await messageAction(app, "Kembalikan")
   const frame = await settled(app, () => app.calls.includes(`${REVERT} 409`))
 
   expect(app.calls).toEqual([`${MEDIA} 200`, `${REVERT} 409`])
@@ -348,7 +348,7 @@ test("a revert the server refuses leaves the composer as it was", async () => {
 
 test("a revert goes ahead without an image the server no longer has", async () => {
   await using app = await openSession({ respond: { [MEDIA]: gone } })
-  await messageAction(app, "Revert")
+  await messageAction(app, "Kembalikan")
   const frame = await settled(app, (frame) => shown(frame) === 2)
 
   expect(app.calls).toEqual([`${MEDIA} 404`, `${REVERT} 200`])
@@ -358,7 +358,7 @@ test("a revert goes ahead without an image the server no longer has", async () =
 
 test("a revert whose image read fails for another reason does not revert", async () => {
   await using app = await openSession({ respond: { [MEDIA]: unavailable } })
-  await messageAction(app, "Revert")
+  await messageAction(app, "Kembalikan")
   const frame = await settled(app, () => app.calls.includes(`${MEDIA} 503`))
 
   expect(app.calls).toEqual([`${MEDIA} 503`])
@@ -525,9 +525,9 @@ test("with rich media, each tile opens the viewer at its file in the session's m
   await app.waitForFrame((frame) => showsHeader(frame, "image.png", "5 of 5"))
 })
 
-test("without rich media, the palette offers no View media, and a pasted video's path stays text", async () => {
+test("without rich media, the palette offers no Lihat media, and a pasted video's path stays text", async () => {
   await using app = await openSession({ config: { session: { image_preview: true } } })
-  expect((await palette(app, "View media", "empty")).match(/View media/g)).toEqual(["View media"])
+  expect((await palette(app, "Lihat media", "empty")).match(/Lihat media/g)).toEqual(["Lihat media"])
   app.mockInput.pressEscape()
   app.mockInput.pasteBracketedText(videoFixture)
   const composer = () => app.renderer.currentFocusedEditor?.plainText ?? ""

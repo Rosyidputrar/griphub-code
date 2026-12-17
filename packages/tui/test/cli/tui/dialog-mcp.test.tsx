@@ -22,10 +22,10 @@ test.each(["enter", "space"])("starts OAuth with %s for an MCP server requiring 
 
   try {
     await fixture.app.waitForFrame((frame) => frame.includes("Sign in required"))
-    expect(fixture.app.captureCharFrame()).not.toContain("view error")
+    expect(fixture.app.captureCharFrame()).not.toContain("lihat galat")
     if (key === "enter") fixture.app.mockInput.pressEnter()
     else fixture.app.mockInput.pressKey(" ")
-    await fixture.app.waitForFrame((frame) => frame.includes("Waiting for authorization"))
+    await fixture.app.waitForFrame((frame) => frame.includes("Menunggu otorisasi"))
 
     expect(fixture.oauth).toBe(1)
     expect(fixture.connect).toBe(0)
@@ -40,8 +40,8 @@ test("returns to the MCP server list after OAuth completes", async () => {
   try {
     await fixture.app.waitForFrame((frame) => frame.includes("Sign in required"))
     fixture.app.mockInput.pressEnter()
-    await fixture.app.waitForFrame((frame) => frame.includes("Waiting for authorization"))
-    await fixture.app.waitForFrame((frame) => frame.includes("MCP servers"))
+    await fixture.app.waitForFrame((frame) => frame.includes("Menunggu otorisasi"))
+    await fixture.app.waitForFrame((frame) => frame.includes("Server MCP"))
   } finally {
     fixture.app.renderer.destroy()
   }
@@ -53,17 +53,17 @@ test("opens an investigation draft for a failed MCP server at its originating lo
 
   try {
     await fixture.app.waitForFrame((frame) => frame.includes("Failed !"))
-    expect(fixture.app.captureCharFrame()).toContain("view error enter")
+    expect(fixture.app.captureCharFrame()).toContain("lihat galat enter")
     fixture.app.mockInput.pressEnter()
-    await fixture.app.waitForFrame((frame) => frame.includes("investigate i"))
+    await fixture.app.waitForFrame((frame) => frame.includes("selidiki i"))
     fixture.app.mockInput.pressKey("i")
-    await fixture.app.waitForFrame((frame) => !frame.includes("MCP server: linear"))
+    await fixture.app.waitForFrame((frame) => !frame.includes("Server MCP: linear"))
 
     expect(fixture.route.data.type).toBe("home")
     if (fixture.route.data.type !== "home") throw new Error("Expected investigation to open a new session")
     expect(fixture.route.data.location).toEqual(location)
     expect(fixture.route.data.prompt?.text).toContain("OpenCode component failed in the current project")
-    expect(fixture.route.data.prompt?.text).toContain("MCP server: linear")
+    expect(fixture.route.data.prompt?.text).toContain("Server MCP: linear")
     expect(fixture.route.data.prompt?.text).toContain("Status: failed")
     expect(fixture.route.data.prompt?.text).toContain("Configuration: mcp.servers.linear")
     expect(fixture.route.data.prompt?.text).toContain("Integration: mcp_linear")

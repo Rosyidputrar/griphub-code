@@ -477,7 +477,7 @@ function ExternalStarting(props: {
         dialog.clear()
       })
   })
-  return <OAuthView title={props.method.label} message="Connecting…" />
+  return <OAuthView title={props.method.label} message="Menghubungkan…" />
 }
 
 async function beginKey(
@@ -551,7 +551,7 @@ function CommandStarting(props: {
     if (!handedOff) closed = true
   })
 
-  return <CommandView title={props.method.label} output="" message="Starting command…" />
+  return <CommandView title={props.method.label} output="" message="Memulai perintah…" />
 }
 
 function CommandPending(props: {
@@ -590,7 +590,7 @@ function CommandPending(props: {
         }
         toast.show({
           variant: "error",
-          message: status.status === "failed" ? status.message : "Authentication expired",
+          message: status.status === "failed" ? status.message : "Autentikasi kedaluwarsa",
         })
         dialog.clear()
       })
@@ -612,7 +612,7 @@ function CommandPending(props: {
     })
   })
 
-  return <CommandView title={props.title} output={output()} message="Waiting for command to finish…" />
+  return <CommandView title={props.title} output={output()} message="Menunggu perintah selesai…" />
 }
 
 function CommandView(props: { title: string; output: string; message: string }) {
@@ -773,7 +773,7 @@ function OAuthStarting(props: {
       })
   })
 
-  return <OAuthView title={props.method.label} message="Starting authorization…" />
+  return <OAuthView title={props.method.label} message="Memulai otorisasi…" />
 }
 
 // The authorize link gets at most two rows, broken where a URL would wrap, with the second truncated when the URL is
@@ -822,7 +822,7 @@ function OAuthAuto(props: {
   const open = () => {
     openUrl(props.attempt.url).catch(() =>
       toast.show({
-        message: "Could not open the browser. Copy the URL and continue manually.",
+        message: "Tidak bisa membuka peramban. Salin URL lalu lanjutkan manual.",
         variant: "error",
       }),
     )
@@ -832,7 +832,7 @@ function OAuthAuto(props: {
     const value = props.attempt.instructions.match(OAUTH_CODE)?.[0] ?? props.attempt.url
     clipboard
       .write(value)
-      .then(() => toast.show({ message: "Copied to clipboard", variant: "info" }))
+      .then(() => toast.show({ message: "Disalin ke clipboard", variant: "info" }))
       .catch(toast.error)
   }
 
@@ -855,8 +855,8 @@ function OAuthAuto(props: {
     // The paste prompt owns typing and Enter.
     enabled: !props.attempt.paste,
     commands: [
-      { bind: newDesigns() ? "return" : "o", title: "Open authorization URL", group: "Dialog", run: open },
-      { bind: "c", title: "Copy authorization details", group: "Dialog", run: copy },
+      { bind: newDesigns() ? "return" : "o", title: "Buka URL otorisasi", group: "Dialog", run: open },
+      { bind: "c", title: "Salin detail otorisasi", group: "Dialog", run: copy },
     ],
   }))
 
@@ -878,7 +878,7 @@ function OAuthAuto(props: {
           void connected(props.integration, props.location, data, dialog, toast, props.onConnected)
           return
         }
-        toast.show({ variant: "error", message: status.status === "failed" ? status.message : "Authorization expired" })
+        toast.show({ variant: "error", message: status.status === "failed" ? status.message : "Otorisasi kedaluwarsa" })
         dialog.clear()
       })
       .catch((cause) => {
@@ -911,7 +911,7 @@ function OAuthAuto(props: {
           url={props.attempt.url}
           instructions={props.attempt.instructions}
           notice={props.attempt.notice}
-          message="Waiting for authorization…"
+          message="Menunggu otorisasi…"
           onCopy={copy}
           onOpen={open}
         />
@@ -919,13 +919,13 @@ function OAuthAuto(props: {
     >
       <DialogPrompt
         title={props.title}
-        placeholder="Redirect URL"
+        placeholder="URL pengalihan"
         onConfirm={paste}
         actions={[
           {
-            title: "copy link",
+            title: "salin tautan",
             command: "dialog.integration.copy",
-            commandTitle: "Copy authorization link",
+            commandTitle: "Salin tautan otorisasi",
             onTrigger: copy,
           },
         ]}
@@ -935,8 +935,8 @@ function OAuthAuto(props: {
             <Show when={props.attempt.notice}>{(notice) => <text fg={theme.text.muted}>{notice()}</text>}</Show>
             <LinkRows url={props.attempt.url} />
             <text fg={theme.text.muted}>
-              Waiting for authorization… Press enter to open the link. If the browser can't reach this machine, paste
-              the URL it was redirected to.
+              Menunggu otorisasi… Tekan enter untuk membuka tautan. Jika peramban tidak bisa menjangkau mesin ini,
+              tempel URL tujuan pengalihannya.
             </text>
             <Show when={error()}>{(value) => <text fg={theme.text.feedback.error.base}>{value()}</text>}</Show>
           </box>
@@ -975,7 +975,7 @@ function OAuthCode(props: {
   return (
     <DialogPrompt
       title={props.title}
-      placeholder="Authorization code"
+      placeholder="Kode otorisasi"
       onConfirm={(code) => {
         if (!code) return
         void client.api.integration.oauth
@@ -1022,13 +1022,13 @@ function OAuthView(props: {
             ...(props.onCopy
               ? [
                   {
-                    title: props.instructions?.match(OAUTH_CODE) ? "copy code" : "copy link",
+                    title: props.instructions?.match(OAUTH_CODE) ? "salin kode" : "salin tautan",
                     key: "c",
                     onTrigger: props.onCopy,
                   },
                 ]
               : []),
-            ...(props.onOpen ? [{ title: "open link", key: "enter", onTrigger: props.onOpen }] : []),
+            ...(props.onOpen ? [{ title: "buka tautan", key: "enter", onTrigger: props.onOpen }] : []),
           ],
         },
       }}
@@ -1036,8 +1036,8 @@ function OAuthView(props: {
         <DialogFooter
           actions={{
             secondary: [
-              ...(props.onOpen ? [{ title: "open", key: "o" }] : []),
-              ...(props.onCopy ? [{ title: "copy", key: "c" }] : []),
+              ...(props.onOpen ? [{ title: "buka", key: "o" }] : []),
+              ...(props.onCopy ? [{ title: "salin", key: "c" }] : []),
             ],
           }}
         />
@@ -1111,12 +1111,12 @@ async function selectAnswer(
     field.type === "boolean"
       ? field.default === false
         ? [
-            { title: "No", value: false as FormValue },
-            { title: "Yes", value: true as FormValue },
+            { title: "Tidak", value: false as FormValue },
+            { title: "Ya", value: true as FormValue },
           ]
         : [
-            { title: "Yes", value: true as FormValue },
-            { title: "No", value: false as FormValue },
+            { title: "Ya", value: true as FormValue },
+            { title: "Tidak", value: false as FormValue },
           ]
       : (field.options ?? []).map((option) => ({
           title: option.label,
@@ -1128,7 +1128,7 @@ async function selectAnswer(
       () => (
         <DialogSelect<FormValue | undefined>
           title={formLabel(field) || title}
-          options={[...options, ...(!field.required ? [{ title: "Skip", value: undefined }] : [])]}
+          options={[...options, ...(!field.required ? [{ title: "Lewati", value: undefined }] : [])]}
           current={field.type === "string" ? field.default : undefined}
           onSelect={(option) => resolve(option.value)}
         />
@@ -1177,17 +1177,17 @@ function StringChoiceField(props: {
     commands: [
       {
         id: "dialog.select.prev",
-        title: "Previous answer",
+        title: "Jawaban sebelumnya",
         group: "Form",
         run: () => setStore("selected", (store.selected + count - 1) % count),
       },
       {
         id: "dialog.select.next",
-        title: "Next answer",
+        title: "Jawaban berikutnya",
         group: "Form",
         run: () => setStore("selected", (store.selected + 1) % count),
       },
-      { id: "dialog.select.submit", title: "Select answer", group: "Form", run: () => select(store.selected) },
+      { id: "dialog.select.submit", title: "Pilih jawaban", group: "Form", run: () => select(store.selected) },
     ],
   }))
   Keymap.createLayer(() => ({
@@ -1198,11 +1198,11 @@ function StringChoiceField(props: {
     commands: [
       {
         id: "dialog.prompt.submit",
-        title: "Submit answer",
+        title: "Kirim jawaban",
         group: "Form",
         run: () => submit(textarea()?.plainText.trim() || undefined),
       },
-      { bind: "escape", title: "Back to answers", group: "Form", run: back },
+      { bind: "escape", title: "Kembali ke jawaban", group: "Form", run: back },
     ],
   }))
   return (
@@ -1258,14 +1258,14 @@ function StringChoiceField(props: {
             <text fg={fg(rows.length)}>{rows.length + 1}.</text>
             <Show
               when={store.editing}
-              fallback={<text fg={fg(rows.length)}>{store.text || "Type your own answer"}</text>}
+              fallback={<text fg={fg(rows.length)}>{store.text || "Ketik jawaban sendiri"}</text>}
             >
               <textarea
                 height={1}
                 flexGrow={1}
                 wrapMode="none"
                 initialValue={store.text}
-                placeholder={props.field.placeholder ?? "Type your own answer"}
+                placeholder={props.field.placeholder ?? "Ketik jawaban sendiri"}
                 placeholderColor={theme.text.muted}
                 textColor={theme.text.formfield.focused}
                 focusedTextColor={theme.text.formfield.focused}
@@ -1365,9 +1365,9 @@ async function multiselectAnswer(
                 disabled:
                   !selected.includes(option.value) && field.maxItems !== undefined && selected.length >= field.maxItems,
               })),
-              ...(field.custom ? [{ title: "Type your own answer", value: CUSTOM as typeof CUSTOM }] : []),
+              ...(field.custom ? [{ title: "Ketik jawaban sendiri", value: CUSTOM as typeof CUSTOM }] : []),
               {
-                title: "Continue",
+                title: "Lanjutkan",
                 value: SUBMIT as typeof SUBMIT,
                 description: invalid,
                 disabled: invalid !== undefined,
@@ -1401,7 +1401,7 @@ function customAnswer(
       () => (
         <DialogPrompt
           title={formLabel(field) || title}
-          placeholder="Type your own answer"
+          placeholder="Ketik jawaban sendiri"
           onConfirm={(value) => {
             if (value) resolve(value)
           }}
@@ -1425,8 +1425,8 @@ async function externalAnswer(
           <DialogSelect<true | typeof OPEN>
             title={formLabel(field) || title}
             options={[
-              { title: opened ? "Open link again" : "Open link", value: OPEN as typeof OPEN, description: field.url },
-              { title: "I finished", value: true as const, description: field.description, disabled: !opened },
+              { title: opened ? "Buka tautan lagi" : "Buka tautan", value: OPEN as typeof OPEN, description: field.url },
+              { title: "Sudah selesai", value: true as const, description: field.description, disabled: !opened },
             ]}
             onSelect={(option) => resolve(option.value)}
           />
@@ -1438,7 +1438,7 @@ async function externalAnswer(
     if (choice === true) return true
     const result = await new Promise<boolean | typeof CANCELLED>((resolve) => {
       dialog.replace(
-        () => <OAuthView title={formLabel(field) || title} message="Opening link…" />,
+        () => <OAuthView title={formLabel(field) || title} message="Membuka tautan…" />,
         () => resolve(CANCELLED),
       )
       void openUrl(field.url).then(
@@ -1464,11 +1464,11 @@ async function connected(
   const before = new Set(credentialConnections(integration).map((connection) => connection.id))
   const updated = data.location.integration.list(location)?.find((item) => item.id === integration.id)
   const added = updated && credentialConnections(updated).find((connection) => !before.has(connection.id))
-  const who = added && !added.label.startsWith(integration.name) ? ` as ${added.label}` : ""
+  const who = added && !added.label.startsWith(integration.name) ? ` sebagai ${added.label}` : ""
   toast.show({
     variant: "success",
     message:
-      integration.id === "griphub" ? "Key disimpan. Menunggu katalog GripHub…" : `Connected ${integration.name}${who}`,
+      integration.id === "griphub" ? "Key disimpan. Menunggu katalog GripHub…" : `Terhubung ke ${integration.name}${who}`,
   })
   if (onConnected) {
     // One integration can serve several providers, such as OpenCode's workspace models and OpenCode Go, so the

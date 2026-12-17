@@ -201,7 +201,7 @@ test("a low activity summary that ends the transcript opens like v2 at the botto
       const row = expanded.findIndex((line) => line.includes(`− ${label}`))
       expect(row).toBeLessThan(expand.row)
       expect(expanded.slice(row + 1).join("\n")).toContain("running step 0 output")
-      expect(expanded.join("\n")).not.toContain("Jump to latest")
+      expect(expanded.join("\n")).not.toContain("Ke terbaru")
 
       const collapse = await toggle(setup, label)
       expect(collapse.frames.at(-1)).toBe(expand.row)
@@ -211,7 +211,7 @@ test("a low activity summary that ends the transcript opens like v2 at the botto
   )
 }, 20000)
 
-test("collapsing details that no longer overflow hides Jump to latest", async () => {
+test("collapsing details that no longer overflow hides Ke terbaru", async () => {
   await withSession(async (setup) => {
     const label = "24 commands"
     const click = async () => {
@@ -219,7 +219,7 @@ test("collapsing details that no longer overflow hides Jump to latest", async ()
       setup.renderer.clearSelection()
       await setup.mockMouse.click(8, rowOf(setup.captureCharFrame(), label))
     }
-    expect(setup.captureCharFrame()).not.toContain("Jump to latest")
+    expect(setup.captureCharFrame()).not.toContain("Ke terbaru")
 
     await click()
     await setup.waitForFrame((frame) => frame.includes(`− ${label}`) && frame.includes("echo tall step 0"))
@@ -227,10 +227,10 @@ test("collapsing details that no longer overflow hides Jump to latest", async ()
       (previous) => previous.then(() => setup.mockMouse.scroll(30, 10, "up")),
       Promise.resolve(),
     )
-    await setup.waitForFrame((frame) => frame.includes("Tall prompt") && frame.includes("Jump to latest"))
+    await setup.waitForFrame((frame) => frame.includes("Tall prompt") && frame.includes("Ke terbaru"))
 
     await click()
     await setup.waitForFrame((frame) => frame.includes(`+ ${label}`) && frame.includes("Tall answer"))
-    await setup.waitForFrame((frame) => !frame.includes("Jump to latest"))
+    await setup.waitForFrame((frame) => !frame.includes("Ke terbaru"))
   }, tall)
 }, 20000)

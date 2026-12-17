@@ -496,9 +496,9 @@ export function PluginProvider(props: ParentProps<{ packages: PackageSource; dir
       )
         host.toast.show({
           variant: "error",
-          title: `Plugin failed: ${state.target}`,
-          message: "Run /plugins to view details.",
-          action: { label: "Open plugins", run: () => host.keymap.dispatch("plugins.list") },
+          title: `Plugin gagal: ${state.target}`,
+          message: "Jalankan /plugins untuk melihat detail.",
+          action: { label: "Buka plugin", run: () => host.keymap.dispatch("plugins.list") },
         })
     setStore("states", reconcileStore(states))
     log.info("plugin reconciliation completed", { id, durationMs: Date.now() - started, plugins: desired.size })
@@ -570,10 +570,10 @@ export function PluginProvider(props: ParentProps<{ packages: PackageSource; dir
         if (!first) return
         host.toast.show({
           variant: "error",
-          title: failed.length === 1 ? `Plugin failed: ${serverPluginName(first)}` : `${failed.length} plugins failed`,
+          title: failed.length === 1 ? `Plugin gagal: ${serverPluginName(first)}` : `${failed.length} plugin gagal`,
           message:
-            (failed.length > 1 ? `${failed.map(serverPluginName).join(", ")}\n` : "") + "Run /plugins to view details.",
-          action: { label: "Open plugins", run: () => host.keymap.dispatch("plugins.list") },
+            (failed.length > 1 ? `${failed.map(serverPluginName).join(", ")}\n` : "") + "Jalankan /plugins untuk melihat detail.",
+          action: { label: "Buka plugin", run: () => host.keymap.dispatch("plugins.list") },
         })
       })
       .catch(() => undefined)

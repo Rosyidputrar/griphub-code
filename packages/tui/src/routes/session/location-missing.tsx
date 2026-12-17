@@ -40,16 +40,16 @@ export function SessionLocationMissing(props: { directory: string; projectID: st
         : await client.api.worktree
             .create({ projectID: props.projectID, name: selection.name })
             .then((result) => {
-              if (!result.directory) throw new Error("No worktree directory returned")
+              if (!result.directory) throw new Error("Direktori worktree tidak dikembalikan")
               return result.directory
             })
             .catch((error) => {
-              toast.show({ title: "Creating workspace failed", message: errorMessage(error), variant: "error" })
+              toast.show({ title: "Gagal membuat workspace", message: errorMessage(error), variant: "error" })
               return undefined
             })
     if (!directory) return
     await client.api.session.move({ sessionID: props.sessionID, directory }).catch((error) => {
-      toast.show({ title: "Failed to move session", message: errorMessage(error), variant: "error" })
+      toast.show({ title: "Gagal memindahkan sesi", message: errorMessage(error), variant: "error" })
     })
   }
 
@@ -64,17 +64,17 @@ export function SessionLocationUnavailable(props: { directory: string; onMove: (
   return (
     <SessionQuestion
       id="session.location-missing"
-      group="Session recovery"
-      choicesLabel="Recovery actions"
+      group="Pemulihan sesi"
+      choicesLabel="Aksi pemulihan"
       instance={props.directory}
-      title="Session location unavailable"
+      title="Lokasi sesi tidak tersedia"
       body={
         <box paddingLeft={1} gap={1}>
           <text fg={theme.text.muted}>{directory()}</text>
-          <text fg={theme.text.base}>Choose another directory to continue this session.</text>
+          <text fg={theme.text.base}>Pilih direktori lain untuk melanjutkan sesi ini.</text>
         </box>
       }
-      options={{ move: "Choose directory" }}
+      options={{ move: "Pilih direktori" }}
       onSelect={props.onMove}
     />
   )

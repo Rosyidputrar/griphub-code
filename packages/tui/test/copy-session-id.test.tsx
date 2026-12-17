@@ -6,7 +6,7 @@ import { Global } from "@opencode/util/global"
 import { createEventStream, createFetch, directory, json } from "./fixture/tui-client"
 import { tmpdir } from "./fixture/fixture"
 
-test.each(["success", "failure", "home"])("Copy session ID from Ctrl+P (%s)", async (mode) => {
+test.each(["success", "failure", "home"])("Salin ID sesi from Ctrl+P (%s)", async (mode) => {
   await using state = await tmpdir()
   const setup = await createTestRenderer({ width: 100, height: 30, kittyKeyboard: true, targetFps: 60 })
   await setup.renderer.setupTerminal()
@@ -52,21 +52,21 @@ test.each(["success", "failure", "home"])("Copy session ID from Ctrl+P (%s)", as
     await setup.waitFor(() => setup.renderer.currentFocusedEditor instanceof TextareaRenderable)
     setup.mockInput.pressKey("p", { ctrl: true })
     await setup.waitFor(() => setup.renderer.currentFocusedEditor instanceof InputRenderable)
-    await setup.mockInput.typeText("Copy session ID")
+    await setup.mockInput.typeText("Salin ID sesi")
     if (mode === "home") {
       await setup.waitForVisualIdle()
-      expect(setup.captureCharFrame()).not.toMatch(/Copy session ID\s+Session/)
+      expect(setup.captureCharFrame()).not.toMatch(/Salin ID sesi\s+Sesi/)
       expect(copy).not.toHaveBeenCalled()
       return
     }
-    await setup.waitForFrame((frame) => /Copy session ID\s+Session/.test(frame))
+    await setup.waitForFrame((frame) => /Salin ID sesi\s+Sesi/.test(frame))
     setup.mockInput.pressEnter()
     const frame = await setup.waitForFrame((frame) =>
-      frame.includes(mode === "success" ? "Session ID copied to clipboard!" : "Failed to copy session ID"),
+      frame.includes(mode === "success" ? "ID sesi disalin ke clipboard!" : "Gagal menyalin ID sesi"),
     )
     expect(copy).toHaveBeenCalledTimes(1)
     expect(copy.mock.calls[0]?.[0]).toBe(sessionID)
-    expect(frame).not.toContain("Copy session ID")
+    expect(frame).not.toContain("Salin ID sesi")
     await setup.waitFor(
       () =>
         setup.renderer.currentFocusedEditor instanceof TextareaRenderable &&

@@ -101,7 +101,7 @@ test("renders GripHub balance, expiry and floor requests instead of a Console lo
   const frame = setup.captureCharFrame()
   expect(frame).toContain("Pemakaian GripHub")
   expect(frame).toContain("saldo terakhir 46,04 kr")
-  expect(frame).toContain("Rp")
+  expect(frame).toContain("Rp13.812")
   expect(frame).toContain("hangus")
   expect(frame).toContain("diskon 3%")
   expect(frame).toContain("sesi ini ≈")
@@ -150,6 +150,8 @@ test("banners a rejected key with the reading age and reserved credits", async (
   const frame = setup.captureCharFrame()
   expect(frame).toContain("⚠ key ditolak — /connect")
   expect(frame).toContain("saldo terakhir 46,04 kr")
+  expect(frame).toContain("Rp13.812")
+  // The reading age is omitted right after the failure; the reserved and net amounts carry the state instead.
   expect(frame).not.toContain("diperbarui 0 dtk lalu")
   expect(frame).toContain("sisa 45,44 kr")
   expect(frame).toContain("0,6 kr direservasi")

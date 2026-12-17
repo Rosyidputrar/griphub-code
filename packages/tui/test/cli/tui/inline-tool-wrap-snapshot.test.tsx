@@ -91,10 +91,10 @@ function ReminderAlignmentFixture() {
   return (
     <box flexDirection="column">
       <box paddingLeft={3}>
-        <text>Switched variant to medium</text>
+        <text>Model diganti ke medium</text>
       </box>
       <InlineToolRow icon="◈" complete={true} pending="Pemberitahuan">
-        Instructions updated
+        Instruksi diperbarui
       </InlineToolRow>
     </box>
   )
@@ -148,7 +148,7 @@ describe("TUI inline tool wrapping", () => {
 
   test("aligns switch reminders with instruction reminders", async () => {
     expect(await renderFrame(() => <ReminderAlignmentFixture />, { width: 35, height: 2 })).toBe(
-      "   Switched variant to medium\n   ◈ Instructions updated",
+      "   Model diganti ke medium\n   ◈ Instruksi diperbarui",
     )
   })
 

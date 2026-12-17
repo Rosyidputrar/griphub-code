@@ -11,7 +11,7 @@ export function TerminalsTab(props: { sessionID: string; visibleTerminalID?: str
   const terminals = useSessionTerminals()
   const theme = useTheme()
   const toast = useToast()
-  const failure = () => toast.show({ variant: "error", message: "Unable to load terminal" })
+  const failure = () => toast.show({ variant: "error", message: "Tidak bisa memuat terminal" })
   const [selected, setSelected] = createSignal<number>()
   const session = () => terminals.get(props.sessionID)
   const entries = () => session()?.terminals ?? []

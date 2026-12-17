@@ -217,15 +217,15 @@ for (const orientation of ["horizontal", "vertical"] as const) {
       const row = rows.findIndex((line) => line.includes("First"))
       const column = rows[row]!.indexOf("First")
       await app.mockMouse.click(column, row, MouseButton.RIGHT)
-      await app.waitForFrame((frame) => frame.includes("Rename"))
-      expect(app.captureCharFrame().split("\n")[row + 2]!.indexOf("Rename")).toBe(column + 1)
-      expect(app.captureCharFrame()).toContain("Copy session ID")
-      expect(app.captureCharFrame()).toContain("Close")
+      await app.waitForFrame((frame) => frame.includes("Ganti nama"))
+      expect(app.captureCharFrame().split("\n")[row + 2]!.indexOf("Ganti nama")).toBe(column + 1)
+      expect(app.captureCharFrame()).toContain("Salin ID sesi")
+      expect(app.captureCharFrame()).toContain("Tutup")
       expect(app.captureCharFrame()).not.toContain("Keep open")
       expect(active()).toBe("second")
       await app.mockMouse.click(column + 1, row + 3)
       expect(copied).toEqual(["first"])
-      await app.waitForFrame((frame) => !frame.includes("Rename"))
+      await app.waitForFrame((frame) => !frame.includes("Ganti nama"))
 
       setNewTab(true)
       await app.waitForFrame((frame) => frame.includes("+ New session"))
@@ -235,7 +235,7 @@ for (const orientation of ["horizontal", "vertical"] as const) {
         const rows = app.captureCharFrame().split("\n")
         const row = rows.findIndex((line) => line.includes("+ New session"))
         await app.mockMouse.click(rows[row]!.indexOf("+ New session") + 2, row, MouseButton.RIGHT)
-        await app.waitForFrame((frame) => frame.includes("Recently closed tabs"))
+        await app.waitForFrame((frame) => frame.includes("Tab baru saja ditutup"))
         expect(app.captureCharFrame()).not.toContain("New tab")
         const menu = app.captureCharFrame().split("\n")
         expect(menu.some((line) => line.trim() === "New session")).toBe(false)
@@ -243,7 +243,7 @@ for (const orientation of ["horizontal", "vertical"] as const) {
         expect(earlier).toBeGreaterThan(menu.findIndex((line) => line.includes("Most recently closed")))
         await app.mockMouse.click(menu[earlier]!.indexOf("Earlier session"), earlier)
         expect(reopened.at(-1)).toBe("closed-old")
-        await app.waitForFrame((frame) => !frame.includes("Recently closed tabs"))
+        await app.waitForFrame((frame) => !frame.includes("Tab baru saja ditutup"))
         setClosed([
           { sessionID: "closed-new", title: "Most recently closed" },
           { sessionID: "closed-old", title: "Earlier session" },

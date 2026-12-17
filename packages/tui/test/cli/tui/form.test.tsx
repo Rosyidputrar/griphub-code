@@ -192,19 +192,19 @@ test("requires explicit acknowledgement before submitting an external field", as
   const prompt = await mountForm(tmp.path)
   try {
     prompt.app.mockInput.pressKey("right")
-    await prompt.app.waitForFrame((frame) => frame.includes("(acknowledgement required)"))
+    await prompt.app.waitForFrame((frame) => frame.includes("(perlu konfirmasi)"))
     prompt.app.mockInput.pressEnter()
-    await prompt.app.waitForFrame((frame) => frame.includes("External action must be acknowledged"))
+    await prompt.app.waitForFrame((frame) => frame.includes("Aksi eksternal harus dikonfirmasi"))
     expect(prompt.replies).toEqual([])
 
     prompt.app.mockInput.pressKey("left")
     prompt.app.mockInput.pressKey("c")
-    await prompt.app.waitForFrame((frame) => frame.includes("press enter to confirm"))
+    await prompt.app.waitForFrame((frame) => frame.includes("tekan enter untuk konfirmasi"))
     expect(prompt.copied).toEqual(["https://example.com/authorize"])
     expect(prompt.replies).toEqual([])
 
     prompt.app.mockInput.pressEnter()
-    await prompt.app.waitForFrame((frame) => frame.includes("Acknowledged"))
+    await prompt.app.waitForFrame((frame) => frame.includes("Dikonfirmasi"))
     expect(prompt.replies).toEqual([])
 
     prompt.app.mockInput.pressEnter()
@@ -238,7 +238,7 @@ test("shows a compact confirmation summary", async () => {
   ])
   try {
     prompt.app.mockInput.pressArrow("right")
-    await prompt.app.waitForFrame((frame) => frame.includes("enter submit"))
+    await prompt.app.waitForFrame((frame) => frame.includes("enter kirim"))
 
     const frame = prompt.app.captureCharFrame()
     expect(frame).not.toContain("Review")
@@ -281,15 +281,15 @@ test("confirmation fits wrapped answers before offering scroll", async () => {
     40,
   )
   try {
-    expect(prompt.app.captureCharFrame()).toContain("Include  Priority  Submit")
+    expect(prompt.app.captureCharFrame()).toContain("Include  Priority  Kirim")
     prompt.app.mockInput.pressArrow("right")
     prompt.app.mockInput.pressArrow("right")
-    await prompt.app.waitForFrame((frame) => frame.includes("Priority: Now") && frame.includes("enter submit"))
+    await prompt.app.waitForFrame((frame) => frame.includes("Priority: Now") && frame.includes("enter kirim"))
 
     const frame = prompt.app.captureCharFrame()
     expect(frame).not.toContain("↑↓ scroll")
     const lines = frame.split("\n")
-    expect(lines.findIndex((line) => line.includes("enter submit"))).toBeLessThan(20)
+    expect(lines.findIndex((line) => line.includes("enter kirim"))).toBeLessThan(20)
   } finally {
     prompt.app.renderer.destroy()
   }
@@ -310,7 +310,7 @@ test("pasting on a custom choice opens its editor without submitting", async () 
     await prompt.app.waitFor(() => prompt.app.renderer.currentFocusedEditor?.plainText === "production\nwest")
 
     await prompt.app.waitForFrame((frame) => frame.includes("production"))
-    expect(prompt.app.captureCharFrame()).not.toContain("Type your own answer")
+    expect(prompt.app.captureCharFrame()).not.toContain("Ketik jawaban sendiri")
     expect(prompt.replies).toEqual([])
   } finally {
     prompt.app.renderer.destroy()
@@ -367,7 +367,7 @@ test("clipboard shortcut opens a custom choice editor without submitting", async
     await prompt.app.waitFor(() => prompt.app.renderer.currentFocusedEditor?.plainText === "production\nwest")
 
     await prompt.app.waitForFrame((frame) => frame.includes("production"))
-    expect(prompt.app.captureCharFrame()).not.toContain("Type your own answer")
+    expect(prompt.app.captureCharFrame()).not.toContain("Ketik jawaban sendiri")
     expect(prompt.replies).toEqual([])
   } finally {
     prompt.app.renderer.destroy()
@@ -465,23 +465,23 @@ test("enter on an empty custom multiselect option clearly enters editing", async
   ])
   try {
     prompt.app.mockInput.pressArrow("down")
-    await prompt.app.waitForFrame((frame) => frame.includes("enter edit"))
+    await prompt.app.waitForFrame((frame) => frame.includes("enter ubah"))
 
     prompt.app.mockInput.pressEnter()
     await prompt.app.waitFor(() => prompt.app.renderer.currentFocusedEditor !== null)
-    await prompt.app.waitForFrame((frame) => frame.includes("[✓] Type your own answer") && frame.includes("enter done"))
-    expect(prompt.app.captureCharFrame()).toContain("esc close")
-    expect(prompt.app.captureCharFrame()).not.toContain("↑↓ select")
+    await prompt.app.waitForFrame((frame) => frame.includes("[✓] Ketik jawaban sendiri") && frame.includes("enter selesai"))
+    expect(prompt.app.captureCharFrame()).toContain("esc tutup")
+    expect(prompt.app.captureCharFrame()).not.toContain("↑↓ pilih")
 
     prompt.app.mockInput.pressEscape()
     await prompt.app.waitFor(() => prompt.app.renderer.currentFocusedEditor === null)
-    await prompt.app.waitForFrame((frame) => frame.includes("[ ] Type your own answer"))
+    await prompt.app.waitForFrame((frame) => frame.includes("[ ] Ketik jawaban sendiri"))
 
     prompt.app.mockInput.pressEnter()
     await prompt.app.waitFor(() => prompt.app.renderer.currentFocusedEditor !== null)
     prompt.app.mockInput.pressEnter()
     await prompt.app.waitFor(() => prompt.app.renderer.currentFocusedEditor === null)
-    await prompt.app.waitForFrame((frame) => frame.includes("[ ] Type your own answer"))
+    await prompt.app.waitForFrame((frame) => frame.includes("[ ] Ketik jawaban sendiri"))
     expect(prompt.app.captureCharFrame()).not.toContain("Select at least")
 
     expect(prompt.replies).toEqual([])
@@ -592,7 +592,7 @@ test("committing a custom multiselect answer keeps one editable custom row", asy
     await prompt.app.waitForFrame((frame) => frame.includes("2. [✓] production"))
 
     const frame = prompt.app.captureCharFrame()
-    expect(frame).not.toContain("Type your own answer")
+    expect(frame).not.toContain("Ketik jawaban sendiri")
     expect(frame).not.toContain("3.")
     expect(prompt.replies).toEqual([])
   } finally {
@@ -714,7 +714,7 @@ test("space activates the custom multiselect option", async () => {
     prompt.app.mockInput.pressKey(" ")
 
     await prompt.app.waitFor(() => prompt.app.renderer.currentFocusedEditor !== null)
-    await prompt.app.waitForFrame((frame) => frame.includes("[✓] Type your own answer"))
+    await prompt.app.waitForFrame((frame) => frame.includes("[✓] Ketik jawaban sendiri"))
     expect(prompt.replies).toEqual([])
   } finally {
     prompt.app.renderer.destroy()
@@ -848,7 +848,7 @@ test("arriving choice question keeps focus with an open rename dialog until it c
     DialogSessionRename.show(scene.dialog(), "ses_test", "Initial")
     await scene.app.waitForFrame(
       (frame) =>
-        frame.includes("Rename session") && scene.app.renderer.currentFocusedRenderable instanceof TextareaRenderable,
+        frame.includes("Ganti nama sesi") && scene.app.renderer.currentFocusedRenderable instanceof TextareaRenderable,
     )
 
     scene.ask([
@@ -868,7 +868,7 @@ test("arriving choice question keeps focus with an open rename dialog until it c
     await scene.app.mockInput.typeText(" 2")
     scene.app.mockInput.pressArrow("down")
     scene.app.mockInput.pressEnter()
-    await scene.app.waitForFrame((frame) => !frame.includes("Rename session"))
+    await scene.app.waitForFrame((frame) => !frame.includes("Ganti nama sesi"))
 
     expect(scene.renames).toEqual([{ title: "Initial 2" }])
     expect(scene.replies).toEqual([])
@@ -889,7 +889,7 @@ test("arriving text question does not steal editor focus from an open rename dia
     DialogSessionRename.show(scene.dialog(), "ses_test", "Draft")
     await scene.app.waitForFrame(
       (frame) =>
-        frame.includes("Rename session") && scene.app.renderer.currentFocusedRenderable instanceof TextareaRenderable,
+        frame.includes("Ganti nama sesi") && scene.app.renderer.currentFocusedRenderable instanceof TextareaRenderable,
     )
 
     scene.ask([{ key: "notes", type: "string", description: "Explain why" }])
@@ -899,7 +899,7 @@ test("arriving text question does not steal editor focus from an open rename dia
     scene.app.mockInput.pressEnter()
     await scene.app.waitForFrame(
       (frame) =>
-        !frame.includes("Rename session") && scene.app.renderer.currentFocusedRenderable instanceof TextareaRenderable,
+        !frame.includes("Ganti nama sesi") && scene.app.renderer.currentFocusedRenderable instanceof TextareaRenderable,
     )
 
     expect(scene.renames).toEqual([{ title: "Draft title" }])

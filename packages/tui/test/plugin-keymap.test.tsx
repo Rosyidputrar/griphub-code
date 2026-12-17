@@ -34,7 +34,7 @@ test("setup layers before and after await reach keyboard, palette, and slash acr
   await setup.waitForFrame((frame) => frame.includes("Setup keymap ran 3"))
 
   await openPlugin(setup)
-  await setup.waitForFrame((frame) => frame.includes("disable"))
+  await setup.waitForFrame((frame) => frame.includes("nonaktifkan"))
   setup.mockInput.pressEnter()
   await setup.waitForFrame((frame) => frame.includes("inactive"))
   setup.mockInput.pressEscape()
@@ -111,7 +111,7 @@ test("failed setup reports batched layer errors and disposes earlier and later s
   await setup.waitForFrame((frame) => frame.includes("ctrl+p command"))
 
   await openPlugin(setup)
-  await setup.waitForFrame((frame) => frame.includes("view error"))
+  await setup.waitForFrame((frame) => frame.includes("lihat galat"))
   setup.mockInput.pressKey(" ")
   await setup.waitForFrame((frame) => frame.includes("Palette commands require an ID"))
   setup.mockInput.pressEscape()

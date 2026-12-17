@@ -5,7 +5,10 @@ import { ConfigProvider } from "../src/config"
 import { ThemeProvider } from "../src/context/theme"
 import type { Snapshot } from "../src/griphub-usage"
 import { GriphubBalanceNotice, isGriphubBalanceError } from "../src/routes/session/griphub-balance-notice"
+import { createAppFixture } from "./fixture/app"
 import { emptyThemeSource } from "./fixture/fixture"
+import { model } from "./fixture/local"
+import { directory, json } from "./fixture/tui-client"
 import { TestTuiContexts } from "./fixture/tui-environment"
 import { createTuiResolvedConfig } from "./fixture/tui-runtime"
 
@@ -100,4 +103,87 @@ test("only a GripHub refusal gets the GripHub balance notice", () => {
     ),
   ).toBe(false)
   expect(isGriphubBalanceError(undefined, "griphub")).toBe(false)
+})
+
+// The session footer must route a 402 to GripHub's notice only when the failing step belongs to GripHub.
+async function sessionFrame(providerID: string, error: { message: string; status: number }) {
+  const session = {
+    id: `ses_402_${providerID}`,
+    projectID: "proj_402",
+    location: { directory },
+    title: "402",
+    agent: "build",
+    model: { providerID, id: "quota" },
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    time: { created: 1, updated: 1 },
+  }
+  await using setup = await createAppFixture({
+    width: 80,
+    height: 30,
+    args: { sessionID: session.id },
+    config: { animations: false, tabs: { mode: "off" } },
+    fetch: (url) => {
+      if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
+      if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
+      if (url.pathname === `/api/session/${session.id}/message`)
+        return json({
+          data: [
+            {
+              id: "msg_refused",
+              type: "assistant",
+              agent: "build",
+              model: session.model,
+              content: [],
+              finish: "error",
+              error: { type: "provider.quota", ...error },
+              time: { created: 2, completed: 3 },
+            },
+            { id: "msg_user", type: "user", text: "Refactor the parser", time: { created: 1 } },
+          ],
+          cursor: {},
+        })
+      if ([`/api/session/${session.id}/inbox`, `/api/session/${session.id}/permission`].includes(url.pathname))
+        return json({ data: [] })
+      if (url.pathname === "/api/agent")
+        return json({
+          location: { directory },
+          data: [{ id: "build", mode: "primary", hidden: false, permissions: [] }],
+        })
+      if (url.pathname === "/api/provider")
+        return json({ location: { directory }, data: [{ id: providerID, name: providerID, activation: "enabled" }] })
+      if (url.pathname === "/api/model")
+        return json({
+          location: { directory },
+          data: [
+            {
+              ...model("quota"),
+              providerID,
+              name: "Quota Model",
+              cost: [{ input: 1, output: 2, cache: { read: 0, write: 0 } }],
+            },
+          ],
+        })
+    },
+  })
+  await setup.ready
+  const frame = await setup.waitForFrame((value) => value.includes("✗") || value.includes("Saldo GripHub tidak mencukupi"))
+  return frame
+}
+
+test("a non-GripHub 402 gets the plain error, not GripHub's balance notice", async () => {
+  const frame = await sessionFrame("google", {
+    message: "Saldo kredit GripHub tidak mencukupi untuk melanjutkan.",
+    status: 402,
+  })
+  expect(frame).toContain("✗")
+  expect(frame).not.toContain("Saldo GripHub tidak mencukupi")
+  expect(frame).not.toContain("Isi saldo:")
+})
+
+test("a GripHub 402 gets the balance notice", async () => {
+  const frame = await sessionFrame("griphub", { message: "Payment required", status: 402 })
+  expect(frame).toContain("Saldo GripHub tidak mencukupi")
+  expect(frame).toContain("Buka /usage untuk saldo terkini.")
+  expect(frame).not.toContain("✗ Payment required")
 })

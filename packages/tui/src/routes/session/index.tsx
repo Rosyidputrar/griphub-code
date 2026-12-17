@@ -306,7 +306,7 @@ export function Session(props: {
   Keymap.createLayer(() => ({
     priority: 10,
     enabled: () => props.sidebarVisible && dimensions().width - props.verticalTabsWidth <= 120 && !disabled(),
-    commands: [{ bind: "escape,ctrl+c", title: "Close sidebar", group: "Session", run: props.onToggleSidebar }],
+    commands: [{ bind: "escape,ctrl+c", title: "Tutup bilah sisi", group: "Sesi", run: props.onToggleSidebar }],
   }))
   const contentWidth = createMemo(() => (props.width ?? dimensions().width - props.verticalTabsWidth) - 4)
   const models = createMemo(() => data.location.model.list(location()) ?? [])
@@ -440,7 +440,7 @@ export function Session(props: {
       const info = data.session.get(sessionID)
       if (!info) {
         toast.show({
-          message: `Session not found: ${sessionID}`,
+          message: `Sesi tidak ditemukan: ${sessionID}`,
           variant: "error",
           duration: 5000,
         })
@@ -646,7 +646,7 @@ export function Session(props: {
     return scroll.scrollTop < Math.max(0, scroll.scrollHeight - scroll.viewport.height)
   }
   // Content that shrinks under a reader at the top, like a collapsed group, scrolls nothing, so no scroll event
-  // clears "Jump to latest".
+  // clears the "Ke terbaru" hint.
   function contentResized() {
     if (awayFromBottom()) updateAwayFromBottom()
   }
@@ -851,9 +851,9 @@ export function Session(props: {
   const openQueuedPrompts = () =>
     dialog.replace(() => (
       <DialogSelect
-        title="Queued prompts"
+        title="Prompt antrean"
         searchInTitle
-        titlePlaceholder="Search queued prompts"
+        titlePlaceholder="Cari prompt antrean"
         options={queuedPrompts().map((prompt, index) => ({
           title: prompt.text,
           value: prompt.id,
@@ -883,7 +883,7 @@ export function Session(props: {
               const queued = queuedPrompts().find((item) => item.id === option.value)
               if (!target || !queued) return
               if (target.mode === "shell" && target.current.text) {
-                toast.show({ message: "Leave shell mode before undoing a queued prompt", variant: "error" })
+                toast.show({ message: "Keluar dari mode shell sebelum membatalkan prompt antrean", variant: "error" })
                 return
               }
               void undoPending(queued.id, queued.payload, "undo")
@@ -894,7 +894,7 @@ export function Session(props: {
                 })
                 .catch((error) =>
                   toast.show({
-                    title: "Failed to undo pending prompt",
+                    title: "Gagal membatalkan prompt tertunda",
                     message: errorMessage(error),
                     variant: "error",
                   }),
@@ -1093,43 +1093,43 @@ export function Session(props: {
   const globalCommands = [
     {
       id: "session.page.up",
-      title: "Page up",
-      group: "Session",
+      title: "Halaman ke atas",
+      group: "Sesi",
       palette: undefined,
       run: () => moveTranscript(-scroll.height / 2),
     },
     {
       id: "session.page.down",
-      title: "Page down",
-      group: "Session",
+      title: "Halaman ke bawah",
+      group: "Sesi",
       palette: undefined,
       run: () => moveTranscript(scroll.height / 2),
     },
     {
       id: "session.line.up",
-      title: "Line up",
-      group: "Session",
+      title: "Satu baris ke atas",
+      group: "Sesi",
       palette: undefined,
       run: () => moveTranscript(-1),
     },
     {
       id: "session.line.down",
-      title: "Line down",
-      group: "Session",
+      title: "Satu baris ke bawah",
+      group: "Sesi",
       palette: undefined,
       run: () => moveTranscript(1),
     },
     {
       id: "session.half.page.up",
-      title: "Half page up",
-      group: "Session",
+      title: "Setengah halaman ke atas",
+      group: "Sesi",
       palette: undefined,
       run: () => moveTranscript(-scroll.height / 4),
     },
     {
       id: "session.half.page.down",
-      title: "Half page down",
-      group: "Session",
+      title: "Setengah halaman ke bawah",
+      group: "Sesi",
       palette: undefined,
       run: () => moveTranscript(scroll.height / 4),
     },
@@ -1138,8 +1138,8 @@ export function Session(props: {
   const baseAndUnfocusedCommands = [
     {
       id: "session.first",
-      title: "First message",
-      group: "Session",
+      title: "Pesan pertama",
+      group: "Sesi",
       palette: undefined,
       run: () => {
         if (firstJump()) return
@@ -1206,8 +1206,8 @@ export function Session(props: {
     },
     {
       id: "session.last",
-      title: "Last message",
-      group: "Session",
+      title: "Pesan terakhir",
+      group: "Sesi",
       palette: undefined,
       run: () => {
         toBottom()
@@ -1218,9 +1218,9 @@ export function Session(props: {
 
   const baseCommands = createMemo(() => [
     {
-      title: "Rename session",
+      title: "Ganti nama sesi",
       id: "session.rename",
-      group: "Session",
+      group: "Sesi",
       slash: { name: "rename", arguments: true as const },
       run: (input?: string) => {
         if (input === undefined) return DialogSessionRename.show(dialog, route.sessionID, session()?.title)
@@ -1233,18 +1233,18 @@ export function Session(props: {
       },
     },
     {
-      title: "Jump to message",
+      title: "Lompat ke pesan",
       id: "session.timeline",
-      group: "Session",
+      group: "Sesi",
       slash: { name: "timeline" },
       run: () => {
         dialog.replace(() => <DialogTimeline sessionID={route.sessionID} onMove={jumpToMessage} />)
       },
     },
     {
-      title: "Find in session",
+      title: "Cari di sesi",
       id: "session.find",
-      group: "Session",
+      group: "Sesi",
       enabled: findEnabled() && !!prompt(),
       slash: { name: "find" },
       run: () => {
@@ -1256,9 +1256,9 @@ export function Session(props: {
       },
     },
     {
-      title: "Fork session",
+      title: "Fork sesi",
       id: "session.fork",
-      group: "Session",
+      group: "Sesi",
       slash: { name: "fork" },
       run: () => {
         dialog.replace(() => (
@@ -1273,9 +1273,9 @@ export function Session(props: {
       },
     },
     {
-      title: "Compact session",
+      title: "Ringkas sesi",
       id: "session.compact",
-      group: "Session",
+      group: "Sesi",
       slash: {
         name: "compact",
       },
@@ -1297,16 +1297,16 @@ export function Session(props: {
       },
     },
     {
-      title: "Undo previous message",
+      title: "Batalkan pesan sebelumnya",
       id: "session.undo",
-      group: "Session",
+      group: "Sesi",
       slash: { name: "undo" },
       run: () => {
         const message = messagesBeforeRevert().findLast(
           (message): message is SessionMessageUser => message.type === "user" && !!message.text.trim(),
         )
         if (!message) {
-          toast.show({ message: "Nothing to undo", variant: "error", duration: 3000 })
+          toast.show({ message: "Tidak ada yang bisa dibatalkan", variant: "error", duration: 3000 })
           dialog.clear()
           return
         }
@@ -1324,9 +1324,9 @@ export function Session(props: {
       },
     },
     {
-      title: "Redo",
+      title: "Ulangi",
       id: "session.redo",
-      group: "Session",
+      group: "Sesi",
       enabled: !!session()?.revert?.messageID,
       slash: { name: "redo" },
       run: () => {
@@ -1344,11 +1344,11 @@ export function Session(props: {
     {
       title: (() => {
         const next = nextThinkingMode(thinkingMode())
-        if (next === "hide") return "Collapse thinking"
-        return "Expand thinking"
+        if (next === "hide") return "Ciutkan penalaran"
+        return "Bentangkan penalaran"
       })(),
       id: "session.toggle.thinking",
-      group: "Session",
+      group: "Sesi",
       palette: undefined,
       run: () => {
         void configState
@@ -1360,9 +1360,9 @@ export function Session(props: {
       },
     },
     {
-      title: "Toggle session scrollbar",
+      title: "Alihkan bilah gulir sesi",
       id: "session.toggle.scrollbar",
-      group: "Session",
+      group: "Sesi",
       palette: undefined,
       run: () => {
         void configState
@@ -1374,9 +1374,9 @@ export function Session(props: {
       },
     },
     {
-      title: groupExploration() ? "Show tool calls individually" : "Group related tool calls",
+      title: groupExploration() ? "Tampilkan panggilan tool satu per satu" : "Kelompokkan panggilan tool terkait",
       id: "session.toggle.exploration_grouping",
-      group: "Session",
+      group: "Sesi",
       palette: undefined,
       run: () => {
         void configState
@@ -1390,7 +1390,7 @@ export function Session(props: {
     {
       title: `Verbosity: ${Locale.titlecase(verbosity())}`,
       id: "session.verbosity.cycle",
-      group: "Session",
+      group: "Sesi",
       run: () => {
         const levels = ["low", "medium", "high"] as const
         const next = levels[(levels.indexOf(verbosity()) + 1) % levels.length]
@@ -1403,9 +1403,9 @@ export function Session(props: {
       },
     },
     {
-      title: "Jump to last user message",
+      title: "Lompat ke pesan pengguna terakhir",
       id: "session.messages_last_user",
-      group: "Session",
+      group: "Sesi",
       palette: undefined,
       run: () => {
         const messages = data.session.message.list(route.sessionID)
@@ -1423,37 +1423,37 @@ export function Session(props: {
       },
     },
     {
-      title: "Next message",
+      title: "Pesan berikutnya",
       id: "session.message.next",
-      group: "Session",
+      group: "Sesi",
       palette: undefined,
       run: () => scrollToMessage("next", dialog),
     },
     {
-      title: "Previous message",
+      title: "Pesan sebelumnya",
       id: "session.message.previous",
-      group: "Session",
+      group: "Sesi",
       palette: undefined,
       run: () => scrollToMessage("prev", dialog),
     },
     {
-      title: "Next user message",
+      title: "Pesan pengguna berikutnya",
       id: "session.message.user.next",
-      group: "Session",
+      group: "Sesi",
       palette: undefined,
       run: () => scrollToMessage("next", dialog, true),
     },
     {
-      title: "Previous user message",
+      title: "Pesan pengguna sebelumnya",
       id: "session.message.user.previous",
-      group: "Session",
+      group: "Sesi",
       palette: undefined,
       run: () => scrollToMessage("prev", dialog, true),
     },
     {
-      title: "Copy last assistant message",
+      title: "Salin pesan asisten terakhir",
       id: "messages.copy",
-      group: "Session",
+      group: "Sesi",
       slash: {
         name: "copy",
       },
@@ -1462,7 +1462,7 @@ export function Session(props: {
           (msg) => msg.type === "assistant" || (msg.type === "compaction" && msg.status === "completed" && msg.summary.trim() !== ""),
         )
         if (!lastAssistantMessage) {
-          toast.show({ message: "No assistant messages found", variant: "error" })
+          toast.show({ message: "Tidak ada pesan asisten", variant: "error" })
           dialog.clear()
           return
         }
@@ -1479,7 +1479,7 @@ export function Session(props: {
               : ""
         if (!text) {
           toast.show({
-            message: "No text content found in last assistant message",
+            message: "Tidak ada teks di pesan asisten terakhir",
             variant: "error",
           })
           dialog.clear()
@@ -1488,27 +1488,27 @@ export function Session(props: {
 
         clipboard
           .write(text)
-          .then(() => toast.show({ message: "Message copied to clipboard!", variant: "success" }))
-          .catch(() => toast.show({ message: "Failed to copy to clipboard", variant: "error" }))
+          .then(() => toast.show({ message: "Pesan disalin ke clipboard!", variant: "success" }))
+          .catch(() => toast.show({ message: "Gagal menyalin ke clipboard", variant: "error" }))
         dialog.clear()
       },
     },
     {
-      title: "Copy session ID",
+      title: "Salin ID sesi",
       id: "session.copy.id",
-      group: "Session",
+      group: "Sesi",
       run: () => {
         clipboard
           .write(route.sessionID)
-          .then(() => toast.show({ message: "Session ID copied to clipboard!", variant: "success" }))
-          .catch(() => toast.show({ message: "Failed to copy session ID", variant: "error" }))
+          .then(() => toast.show({ message: "ID sesi disalin ke clipboard!", variant: "success" }))
+          .catch(() => toast.show({ message: "Gagal menyalin ID sesi", variant: "error" }))
         dialog.clear()
       },
     },
     {
-      title: "Copy session transcript",
+      title: "Salin transkrip sesi",
       id: "session.copy",
-      group: "Session",
+      group: "Sesi",
       run: async () => {
         try {
           const sessionData = session()
@@ -1516,17 +1516,17 @@ export function Session(props: {
           const transcript = await client.api.experimental.session.export({ sessionID: sessionData.id })
           const content = formatSessionTranscript(transcript.info, transcript.messages, true)
           await clipboard.write(content)
-          toast.show({ message: "Session transcript copied to clipboard!", variant: "success" })
+          toast.show({ message: "Transkrip sesi disalin ke clipboard!", variant: "success" })
         } catch {
-          toast.show({ message: "Failed to copy session transcript", variant: "error" })
+          toast.show({ message: "Gagal menyalin transkrip sesi", variant: "error" })
         }
         dialog.clear()
       },
     },
     {
-      title: "Export session transcript",
+      title: "Ekspor transkrip sesi",
       id: "session.export",
-      group: "Session",
+      group: "Sesi",
       slash: {
         name: "export",
       },
@@ -1551,7 +1551,7 @@ export function Session(props: {
           if (options.action === "copy") {
             await clipboard.write(content)
             dialog.clear()
-            toast.show({ message: "Copied to clipboard", variant: "success" })
+            toast.show({ message: "Disalin ke clipboard", variant: "success" })
             return
           }
 
@@ -1562,15 +1562,15 @@ export function Session(props: {
           await writeExport(filepath, content)
           await DialogExportResult.show(dialog, filepath)
         } catch {
-          toast.show({ message: "Failed to export session", variant: "error" })
+          toast.show({ message: "Gagal mengekspor sesi", variant: "error" })
         }
         dialog.clear()
       },
     },
     {
-      title: "Background blocking tools",
+      title: "Tool penghambat di latar",
       id: "session.background",
-      group: "Session",
+      group: "Sesi",
       palette: undefined,
       run: () => {
         void client.api.session.background({ sessionID: route.sessionID })
@@ -1578,9 +1578,9 @@ export function Session(props: {
       },
     },
     {
-      title: "Toggle subagent picker",
+      title: "Alihkan pemilih subagen",
       id: "session.child.first",
-      group: "Session",
+      group: "Sesi",
       run: (tab?: string) => {
         if (tab === "shell" || tab === "subagents" || tab === "scripts") setComposer({ open: true, tab })
         else if (composer.open || session()?.parentID) setComposer("open", false)
@@ -1589,9 +1589,9 @@ export function Session(props: {
       },
     },
     {
-      title: "View media",
+      title: "Lihat media",
       id: "session.media.view",
-      group: "Session",
+      group: "Sesi",
       enabled: gallery().length > 0,
       run: () => {
         dialog.clear()
@@ -1600,16 +1600,16 @@ export function Session(props: {
       },
     },
     {
-      title: "View queued prompts",
+      title: "Lihat prompt antrean",
       id: "session.queued_prompts",
       group: "Prompt",
       enabled: queuedPrompts().length > 0,
       run: openQueuedPrompts,
     },
     {
-      title: "Go to parent session",
+      title: "Ke sesi induk",
       id: "session.parent",
-      group: "Session",
+      group: "Sesi",
       palette: undefined,
       enabled: !!session()?.parentID,
       run: () => {
@@ -1794,7 +1794,7 @@ export function Session(props: {
             </box>
             <box height={1} flexShrink={0} flexDirection="row" justifyContent="flex-end">
               <Show when={firstJump()}>
-                <text fg={theme.text.feedback.info.base}>Loading session history…</text>
+                <text fg={theme.text.feedback.info.base}>Memuat riwayat sesi…</text>
               </Show>
               <Show when={!firstJump() && awayFromBottom()}>
                 <box
@@ -1807,7 +1807,7 @@ export function Session(props: {
                   <text
                     fg={latestHovered() ? theme.text.action.secondary.hovered : theme.text.action.secondary.base}
                   >
-                    Jump to latest ↓
+                    Ke terbaru ↓
                   </text>
                 </box>
               </Show>
@@ -2310,7 +2310,7 @@ function AssistantFooter(props: { message: SessionMessageAssistant }) {
             {(value) => <span style={{ fg: theme.text.muted }}> · {value().toFixed(1)} tok/s</span>}
           </Show>
           <Show when={interrupted()}>
-            <span style={{ fg: theme.text.muted }}> · interrupted</span>
+            <span style={{ fg: theme.text.muted }}> · dihentikan</span>
           </Show>
         </text>
       </box>
@@ -2325,7 +2325,7 @@ function SessionSwitchMessageV2(props: { message: SessionMessageInfo }) {
     return (
       <box paddingLeft={3}>
         <text>
-          <span style={{ fg: theme.text.muted }}>↳ Moved to </span>
+          <span style={{ fg: theme.text.muted }}>↳ Dipindah ke </span>
           <span style={{ fg: theme.text.feedback.info.base }}>{props.message.location.directory}</span>
         </text>
       </box>
@@ -2334,8 +2334,8 @@ function SessionSwitchMessageV2(props: { message: SessionMessageInfo }) {
     if (props.message.type === "agent-switched") {
       const agent = Locale.titlecase(props.message.agent)
       if (props.message.previous && props.message.previous !== props.message.agent)
-        return `Switched agent from ${Locale.titlecase(props.message.previous)} to ${agent}`
-      return `Switched agent to ${agent}`
+        return `Agen diganti dari ${Locale.titlecase(props.message.previous)} ke ${agent}`
+      return `Agen diganti ke ${agent}`
     }
     if (props.message.type === "model-switched")
       return switchLabel(props.message.model, ctx.models(), props.message.previous)
@@ -2365,7 +2365,7 @@ function SessionNoticeMessageV2(props: { message: SessionMessageInfo }) {
     return Locale.titlecase(stringValue(metadata()?.agent) ?? "Subagent")
   }
   const text = () => {
-    if (props.message.type === "system") return props.message.description ?? "Instructions updated"
+    if (props.message.type === "system") return props.message.description ?? "Instruksi diperbarui"
     if (props.message.type === "synthetic") return props.message.description ?? ""
     return ""
   }
@@ -2374,9 +2374,10 @@ function SessionNoticeMessageV2(props: { message: SessionMessageInfo }) {
     return source() === "shell" ? text().replace(/\s+/g, " ").trim() : text()
   }
   const status = () => {
-    if (state() === "completed") return "finished"
-    if (state() === "error") return "failed"
-    return state() ?? "finished"
+    if (state() === "completed") return "selesai"
+    if (state() === "error") return "gagal"
+    if (state() === "cancelled") return "dibatalkan"
+    return state() ?? "selesai"
   }
   const heading = () =>
     `${state() === "completed" ? "↳" : state() === "cancelled" ? "⊘" : "✗"} ${actor()} ${status()}`
@@ -2464,11 +2465,11 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
           </Switch>
           <text fg={color()}>
             {props.message.status === "completed" && props.message.native?.messages
-              ? "Provider compaction"
-              : "Compaction"}
+              ? "Pemadatan provider"
+              : "Pemadatan"}
           </text>
           <Show when={cancelled()}>
-            <text fg={color()}>· cancelled</text>
+            <text fg={color()}>· dibatalkan</text>
           </Show>
           <Show when={usage()}>
             <text fg={color()}>· {usage()}</text>
@@ -2506,7 +2507,7 @@ function CompactionQueued() {
       <box border={["top"]} borderColor={theme.border.base} flexGrow={1} />
       <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1}>
         <text fg={theme.text.muted}>◇</text>
-        <text fg={theme.text.muted}>Compaction queued</text>
+        <text fg={theme.text.muted}>Pemadatan antre</text>
       </box>
       <box border={["top"]} borderColor={theme.border.base} flexGrow={1} />
     </box>
@@ -2599,10 +2600,10 @@ function RevertMessage(props: {
 
 function ShellMessage(props: { message: Extract<SessionMessageInfo, { type: "shell" }> }) {
   const error = createMemo(() => {
-    if (props.message.status === "killed") return "Command cancelled"
-    if (props.message.status === "timeout") return "Command timed out"
+    if (props.message.status === "killed") return "Perintah dibatalkan"
+    if (props.message.status === "timeout") return "Perintah melewati batas waktu"
     if (props.message.exit !== undefined && props.message.exit !== 0)
-      return `Command exited with code ${props.message.exit}`
+      return `Perintah keluar dengan kode ${props.message.exit}`
   })
 
   return (
@@ -2670,11 +2671,11 @@ function UserMessage(props: { message: SessionMessageUser }) {
             if (delivery() === "steer") {
               dialog.replace(() => (
                 <DialogSelect
-                  title="Pending steer"
+                  title="Prompt tertunda"
                   renderFilter={!newDesigns()}
                   options={[
-                    { title: "Move to queue", value: "queue" as const },
-                    { title: "Delete", value: "cancel" as const },
+                    { title: "Pindah ke antrean", value: "queue" as const },
+                    { title: "Hapus", value: "cancel" as const },
                   ]}
                   onSelect={(option) => {
                     void updatePendingSteer(option.value)
@@ -2777,7 +2778,7 @@ function QueuedPromptDock(props: { prompts: { id: string; text: string }[]; onOp
         flexDirection="row"
       >
         <text fg={theme.text.muted} wrapMode="none" truncate flexGrow={1} flexShrink={1} minWidth={0}>
-          <span style={{ fg: theme.text.base }}>{props.prompts.length} queued</span>
+          <span style={{ fg: theme.text.base }}>{props.prompts.length} antre</span>
           <Show when={next()}>{(text) => <> · {text()}</>}</Show>
         </text>
       </box>
@@ -3444,7 +3445,7 @@ function ShellDisplay(props: {
           </Show>
         </Show>
         <Show when={props.background}>
-          <StatusBadge raised>Background</StatusBadge>
+          <StatusBadge raised>Latar</StatusBadge>
         </Show>
       </box>
     </BlockTool>
@@ -3615,7 +3616,7 @@ function Subagent(props: ToolProps) {
         if (id) navigate({ type: "session", sessionID: id })
       }}
     >
-      {`${continuation() ? "Continue subagent" : `${Locale.titlecase(stringValue(props.input.agent) ?? stringValue(props.input.subagent_type) ?? "General")} Subagent`} — ${description() ?? "Subagent"}${model() ? ` · ${model()}` : ""}`}
+      {`${continuation() ? "Lanjutkan subagent" : `${Locale.titlecase(stringValue(props.input.agent) ?? stringValue(props.input.subagent_type) ?? "General")} Subagent`} — ${description() ?? "Subagent"}${model() ? ` · ${model()}` : ""}`}
     </InlineTool>
   )
 }
@@ -3894,7 +3895,7 @@ function TodoWrite(props: ToolProps) {
           complete={props.part.state.status === "completed" || props.part.state.status === "error"}
           part={props.part}
         >
-          {props.part.state.status === "error" ? "Todo update failed" : "Cleared todos"}
+          {props.part.state.status === "error" ? "Pembaruan todo gagal" : "Todo dibersihkan"}
         </InlineTool>
       </Match>
     </Switch>

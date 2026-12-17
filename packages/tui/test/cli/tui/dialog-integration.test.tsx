@@ -5,6 +5,7 @@ import { testRender } from "@opentui/solid"
 import { expect, test } from "bun:test"
 import { onMount } from "solid-js"
 import { DialogIntegration } from "../../../src/component/dialog-integration"
+import { stringWidth } from "../../../src/util/string-width"
 import { ConfigProvider } from "../../../src/config"
 import { ClientProvider } from "../../../src/context/client"
 import { DataProvider, useData } from "../../../src/context/data"
@@ -485,7 +486,7 @@ test("keeps the connect menu inside a 40 column portrait", async () => {
   expect(frame).toContain("Layanan")
   expect(frame).toContain("OpenAI")
   expect(frame).toContain("Env only")
-  for (const line of frame.split("\n")) expect(line.length).toBeLessThanOrEqual(40)
+  for (const line of frame.split("\n")) expect(stringWidth(line)).toBeLessThanOrEqual(40)
 })
 
 test("leaves MCP integrations out of the connect menu", async () => {
@@ -825,7 +826,7 @@ async function renderIntegration(
 
 test("leaves a blank row between the OAuth title and its instructions under new designs", async () => {
   await using fixture = await renderOAuth({ paste: true, newDesigns: true })
-  const frame = await fixture.app.waitForFrame((frame) => frame.includes("Redirect URL"))
+  const frame = await fixture.app.waitForFrame((frame) => frame.includes("URL pengalihan"))
   const lines = frame.split("\n")
   const title = lines.findIndex((line) => line.includes("opensend") && line.includes("esc"))
 
@@ -835,7 +836,7 @@ test("leaves a blank row between the OAuth title and its instructions under new 
 
 test("keeps the OAuth paste prompt layout without new designs", async () => {
   await using fixture = await renderOAuth({ paste: true, newDesigns: false })
-  const frame = await fixture.app.waitForFrame((frame) => frame.includes("Redirect URL"))
+  const frame = await fixture.app.waitForFrame((frame) => frame.includes("URL pengalihan"))
   const lines = frame.split("\n")
   const title = lines.findIndex((line) => line.includes("opensend") && line.includes("esc"))
 
@@ -846,13 +847,13 @@ test("keeps the OAuth paste prompt layout without new designs", async () => {
 
 test("says who signed in when the new connection has a label of its own", async () => {
   await using fixture = await renderOAuth({ newDesigns: true, signIn: "alice@acme.test" })
-  await fixture.app.waitForFrame((frame) => frame.includes("Connected opensend as alice@acme.test"))
+  await fixture.app.waitForFrame((frame) => frame.includes("Terhubung ke opensend sebagai alice@acme.test"))
 })
 
 test("keeps the toast to the integration's name when the connection is only labeled after it", async () => {
   await using fixture = await renderOAuth({ newDesigns: true, signIn: "opensend" })
-  const frame = await fixture.app.waitForFrame((frame) => frame.includes("Connected opensend"))
-  expect(frame).not.toContain("Connected opensend as")
+  const frame = await fixture.app.waitForFrame((frame) => frame.includes("Terhubung ke opensend"))
+  expect(frame).not.toContain("Terhubung ke opensend sebagai")
 })
 
 /** `signIn` completes the sign-in with a connection under that label. */
@@ -981,14 +982,14 @@ test("wraps the full sign-in notice and keeps the paste prompt whole", async () 
       await using fixture = await renderOAuth({ paste: true, notice: GOOGLE_NOTICE, newDesigns, ...size })
       const frame = await fixture.app.waitForFrame(
         (frame) =>
-          wrap(frame).includes("Redirect URL") &&
+          wrap(frame).includes("URL pengalihan") &&
           wrap(frame).includes("Unpaid Services Terms") &&
-          /submit/i.test(frame),
+          /kirim/i.test(frame),
       )
 
       expectFullNotice(frame)
       expect(frame).toContain("https://opensend.example.com/api/auth/oauth2/")
-      expect(frame).toContain("Redirect URL")
+      expect(frame).toContain("URL pengalihan")
       // Normal spacing: the title keeps its blank row under it.
       const lines = frame.split("\n")
       const title = lines.findIndex((line) => line.includes("opensend") && line.includes("esc"))
@@ -1007,7 +1008,7 @@ test("fits the wrapped notice, url, field and submit at 60x20 with tight spacing
       height: 20,
     })
     const frame = await fixture.app.waitForFrame(
-      (frame) => wrap(frame).includes("Redirect URL") && wrap(frame).includes("human review") && /submit/i.test(frame),
+      (frame) => wrap(frame).includes("URL pengalihan") && wrap(frame).includes("human review") && /kirim/i.test(frame),
     )
 
     expectFullNotice(frame)
@@ -1021,14 +1022,14 @@ test("fits the wrapped notice, url, field and submit at 60x20 with tight spacing
 
 test("needs 19 rows at 60 columns to show the field and submit", async () => {
   await using fits = await renderOAuth({ paste: true, notice: GOOGLE_NOTICE, newDesigns: true, width: 60, height: 19 })
-  const frame = await fits.app.waitForFrame((frame) => frame.includes("Redirect URL") && frame.includes("human review"))
-  expect(frame).toMatch(/submit/i)
+  const frame = await fits.app.waitForFrame((frame) => frame.includes("URL pengalihan") && frame.includes("human review"))
+  expect(frame).toMatch(/kirim/i)
 
   await using short = await renderOAuth({ paste: true, notice: GOOGLE_NOTICE, newDesigns: true, width: 60, height: 18 })
   const clipped = await short.app.waitForFrame(
-    (frame) => frame.includes("Redirect URL") && frame.includes("human review"),
+    (frame) => frame.includes("URL pengalihan") && frame.includes("human review"),
   )
-  expect(clipped).not.toMatch(/submit/i)
+  expect(clipped).not.toMatch(/kirim/i)
 })
 
 test("shows no notice row for a sign-in without one", async () => {
@@ -1038,7 +1039,7 @@ test("shows no notice row for a sign-in without one", async () => {
     { width: 60, height: 20 },
   ]) {
     await using fixture = await renderOAuth({ paste: true, newDesigns: true, ...size })
-    const frame = await fixture.app.waitForFrame((frame) => frame.includes("Redirect URL"))
+    const frame = await fixture.app.waitForFrame((frame) => frame.includes("URL pengalihan"))
     expect(frame).not.toContain("Unpaid Services Terms")
   }
 })
@@ -1064,8 +1065,8 @@ test("caps the long Google authorize link at two rows while the prompt stays who
         (frame) =>
           frame.includes("https://accounts.google.com") &&
           frame.includes("human review") &&
-          frame.includes("Redirect URL") &&
-          /submit/i.test(frame),
+          frame.includes("URL pengalihan") &&
+          /kirim/i.test(frame),
       )
 
       expectFullNotice(frame)
@@ -1079,8 +1080,8 @@ test("caps the long Google authorize link at two rows while the prompt stays who
       const width = dialogWidthFor("medium", size.width) - DIALOG_INSET * 2
       expect(rows[first].trim().length).toBeLessThanOrEqual(width)
       expect(rows[first + 1].trim().length).toBeLessThanOrEqual(width)
-      expect(frame).toContain("Redirect URL")
-      expect(frame).toMatch(/submit/i)
+      expect(frame).toContain("URL pengalihan")
+      expect(frame).toMatch(/kirim/i)
     }
   }
 })

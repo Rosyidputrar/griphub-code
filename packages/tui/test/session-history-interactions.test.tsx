@@ -258,7 +258,7 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
       }
       if (mode === "home" || mode === "home-publish") {
         await app.waitForFrame(
-          (frame) => frame.includes("History prompt 0") && !frame.includes("Loading session history"),
+          (frame) => frame.includes("History prompt 0") && !frame.includes("Memuat riwayat sesi"),
         )
       }
       if (!["home", "home-publish", "reconnect", "end", "end-publish", "streaming-bottom"].includes(mode))
@@ -286,7 +286,7 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
       if (mode === "end" || mode === "end-publish" || mode === "streaming-bottom") {
         const current = find(app.renderer.root)!
         expect(current.scrollTop).toBe(Math.max(0, current.scrollHeight - current.viewport.height))
-        expect(app.captureCharFrame()).not.toContain("Jump to latest")
+        expect(app.captureCharFrame()).not.toContain("Ke terbaru")
       }
       if (mode.endsWith("-publish")) expect(navigatedOnPublish).toBe(true)
       if (mode === "group-boundary" || mode === "disclosure") expect(pages).toEqual([81, 61])

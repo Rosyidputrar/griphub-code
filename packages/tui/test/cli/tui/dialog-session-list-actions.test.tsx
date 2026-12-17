@@ -182,7 +182,7 @@ test("rename after arming delete prefills the session title", async () => {
   setup.app.mockInput.pressKey("r", { ctrl: true })
   const frame = await setup.app.waitForFrame(
     (frame) =>
-      frame.includes("Rename session") && setup.app.renderer.currentFocusedRenderable instanceof TextareaRenderable,
+      frame.includes("Ganti nama sesi") && setup.app.renderer.currentFocusedRenderable instanceof TextareaRenderable,
   )
   expect(frame).toContain("Disposable session")
   expect(frame).not.toContain("lagi untuk konfirmasi")

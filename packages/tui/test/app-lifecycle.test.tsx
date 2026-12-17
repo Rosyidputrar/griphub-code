@@ -662,7 +662,7 @@ test.each([80, 120])("completes custom Markdown and ordinary fences in a session
       frame.includes("x\u00b2") &&
       frame.includes("y\u00b2"),
   )
-  expect(streaming).toContain("Compaction")
+  expect(streaming).toContain("Pemadatan")
   expect(streaming).not.toContain("initial final")
   expect(streaming).not.toContain("MARKDOWN_END")
 
@@ -918,7 +918,7 @@ test("keeps assistant footer metrics current after prepend, refresh, and revert"
       frame.includes("Prepended instructions") &&
       frame.includes("Original answer") &&
       frame.includes("40.0 tok/s") &&
-      !frame.includes("Loading session history…"),
+      !frame.includes("Memuat riwayat sesi…"),
   )
   expect(prepended).toContain("Current input")
   expect(prepended).toContain("Original answer")
@@ -1185,20 +1185,20 @@ test("error investigations repeatedly seed editable home drafts without creating
   await setup.waitForFrame((frame) => frame.includes("command"))
 
   setup.mockInput.pressKey("F6")
-  await setup.waitForFrame((frame) => frame.includes("MCP servers") && frame.includes("alpha"))
+  await setup.waitForFrame((frame) => frame.includes("Server MCP") && frame.includes("alpha"))
   setup.mockInput.pressEnter()
-  await setup.waitForFrame((frame) => frame.includes("Alpha connection refused") && frame.includes("investigate i"))
+  await setup.waitForFrame((frame) => frame.includes("Alpha connection refused") && frame.includes("selidiki i"))
   setup.mockInput.pressKey("i")
-  await setup.waitForFrame((frame) => frame.includes("Alpha connection refused") && !frame.includes("investigate i"))
+  await setup.waitForFrame((frame) => frame.includes("Alpha connection refused") && !frame.includes("selidiki i"))
 
   setup.mockInput.pressKey("F6")
-  await setup.waitForFrame((frame) => frame.includes("MCP servers"))
+  await setup.waitForFrame((frame) => frame.includes("Server MCP"))
   setup.mockInput.pressArrow("down")
   setup.mockInput.pressEnter()
-  await setup.waitForFrame((frame) => frame.includes("Beta initialization failed") && frame.includes("investigate i"))
+  await setup.waitForFrame((frame) => frame.includes("Beta initialization failed") && frame.includes("selidiki i"))
   setup.mockInput.pressKey("i")
   const draft = await setup.waitForFrame(
-    (frame) => frame.includes("Beta initialization failed") && !frame.includes("investigate i"),
+    (frame) => frame.includes("Beta initialization failed") && !frame.includes("selidiki i"),
   )
 
   expect(draft).not.toContain("Alpha connection refused")
@@ -1819,21 +1819,21 @@ test.each([
     inventory = inventory.map((plugin) => (plugin.id === "broken" ? { ...plugin, state: failure } : plugin))
     setup.events.emit({ id: "evt_failure", created: 1, type: "plugin.updated", data: {} })
   }
-  await setup.waitForFrame((frame) => frame.includes("Plugin failed:") && frame.includes("broken"))
+  await setup.waitForFrame((frame) => frame.includes("Plugin gagal:") && frame.includes("broken"))
   expect(setup.captureCharFrame()).toContain("/plugins")
   expect(setup.captureCharFrame()).toContain("1 plugin failed")
 
   const lines = setup.captureCharFrame().split("\n")
-  const row = lines.findIndex((line) => line.includes("Open plugins"))
+  const row = lines.findIndex((line) => line.includes("Buka plugin"))
   expect(row).toBeGreaterThanOrEqual(0)
   const line = lines[row]
-  if (!line) throw new Error("Open plugins action is missing")
-  await setup.mockMouse.click(line.indexOf("Open plugins"), row)
+  if (!line) throw new Error("Buka plugin action is missing")
+  await setup.mockMouse.click(line.indexOf("Buka plugin"), row)
   await setup.waitForFrame((frame) => frame.includes("ctrl+a") && frame.includes("broken"))
   expect(setup.captureCharFrame()).toContain("broken")
   expect(setup.captureCharFrame()).not.toContain("healthy")
   setup.mockInput.pressEnter()
-  await setup.waitForFrame((frame) => frame.includes("Server plugin error") && frame.includes("transform failed"))
+  await setup.waitForFrame((frame) => frame.includes("Galat plugin server") && frame.includes("transform failed"))
   expect(setup.captureCharFrame()).toContain("Plugin disabled")
   expect(setup.captureCharFrame()).toContain("transform failed")
   expect(setup.captureCharFrame()).toContain("err_fixture")
@@ -1855,7 +1855,7 @@ test.each([
   await setup.waitForFrame((frame) => !frame.includes("1 plugin failed"))
   inventory = inventory.map((plugin) => (plugin.id === "broken" ? { ...plugin, state: failure } : plugin))
   setup.events.emit({ id: "evt_failed_again", created: 4, type: "plugin.updated", data: {} })
-  await setup.waitForFrame((frame) => frame.includes("Plugin failed:") && frame.includes("broken"))
+  await setup.waitForFrame((frame) => frame.includes("Plugin gagal:") && frame.includes("broken"))
 })
 
 test("server plugin failures share one notice and use source names before an ID is known", async () => {
@@ -1882,10 +1882,10 @@ test("server plugin failures share one notice and use source names before an ID 
         : undefined,
   })
   await setup.ready
-  await setup.waitForFrame((frame) => frame.includes("2 plugins failed"))
+  await setup.waitForFrame((frame) => frame.includes("2 plugin gagal"))
   expect(setup.captureCharFrame()).toContain("missing-package")
   expect(setup.captureCharFrame()).toContain("/fixture/broken.ts")
-  expect(setup.captureCharFrame()).toContain("Open plugins")
+  expect(setup.captureCharFrame()).toContain("Buka plugin")
 })
 
 test("Go usage limit restores the prompt and explains the limit with its reset time instead of an error", async () => {

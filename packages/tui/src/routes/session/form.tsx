@@ -120,7 +120,7 @@ export function FormPrompt(props: { form: FormWithLocation }) {
   })
   const tabs = createMemo(() => (single() ? 1 : fields().length + 1))
   const tabbed = createMemo(() => {
-    const width = fields().reduce((sum, item) => sum + truncate(formLabel(item), 24).length + 3, "Submit".length + 3)
+    const width = fields().reduce((sum, item) => sum + truncate(formLabel(item), 24).length + 3, "Kirim".length + 3)
     return width <= dimensions().width - 8
   })
   const completed = (item: FormField) => {
@@ -180,10 +180,10 @@ export function FormPrompt(props: { form: FormWithLocation }) {
       const minimum = typeof current.minimum === "number" ? current.minimum : undefined
       const maximum = typeof current.maximum === "number" ? current.maximum : undefined
       if (minimum !== undefined && maximum !== undefined) return `${minimum}-${maximum}`
-      if (minimum !== undefined) return `at least ${minimum}`
-      if (maximum !== undefined) return `at most ${maximum}`
+      if (minimum !== undefined) return `minimal ${minimum}`
+      if (maximum !== undefined) return `maksimal ${maximum}`
     }
-    return "Type your answer"
+    return "Ketik jawaban"
   })
   const other = createMemo(() => custom() && store.selected === rows().length)
   const input = createMemo(() => store.custom[answerField()?.key ?? ""] ?? "")
@@ -196,19 +196,19 @@ export function FormPrompt(props: { form: FormWithLocation }) {
   })
   const customChecked = createMemo(() => customPicked() || (multi() && other() && store.editing))
   const actionLabel = createMemo(() => {
-    if (confirm()) return "submit"
+    if (confirm()) return "kirim"
     const external = externalField()
     if (external) {
-      if (store.answers[external.key] === true) return "continue"
-      return store.externalReady[external.key] ? "I finished" : "open link"
+      if (store.answers[external.key] === true) return "lanjut"
+      return store.externalReady[external.key] ? "sudah selesai" : "buka tautan"
     }
     if (multi()) {
-      if (other() && store.editing) return "done"
-      if (other() && !input()) return "edit"
-      return "toggle"
+      if (other() && store.editing) return "selesai"
+      if (other() && !input()) return "ubah"
+      return "pilih"
     }
-    if (single()) return "submit"
-    return "confirm"
+    if (single()) return "kirim"
+    return "konfirmasi"
   })
 
   onCleanup(() => {
@@ -483,7 +483,7 @@ export function FormPrompt(props: { form: FormWithLocation }) {
     setStore("error", "")
     void openUrl(current.url)
       .then(() => setStore("externalReady", { ...store.externalReady, [current.key]: true }))
-      .catch(() => setStore("error", "Could not open the browser. Copy the URL and continue manually."))
+      .catch(() => setStore("error", "Tidak bisa membuka peramban. Salin URL lalu lanjutkan manual."))
   }
 
   function copyExternal() {
@@ -493,7 +493,7 @@ export function FormPrompt(props: { form: FormWithLocation }) {
       .write(current.url)
       .then(() => {
         setStore("externalReady", { ...store.externalReady, [current.key]: true })
-        toast.show({ message: "Copied URL to clipboard", variant: "info" })
+        toast.show({ message: "URL disalin ke clipboard", variant: "info" })
       })
       .catch(toast.error)
   }
@@ -516,14 +516,14 @@ export function FormPrompt(props: { form: FormWithLocation }) {
   function submit() {
     const unacknowledged = fields().find((field) => field.type === "external" && store.answers[field.key] !== true)
     if (unacknowledged) {
-      setStore("error", `External action must be acknowledged: ${formLabel(unacknowledged)}`)
+      setStore("error", `Aksi eksternal harus dikonfirmasi: ${formLabel(unacknowledged)}`)
       return
     }
     const invalid = fields()
       .filter(isFormAnswerField)
       .find((field) => formValidateValue(field, store.answers[field.key]))
     if (invalid) {
-      setStore("error", formValidateValue(invalid, store.answers[invalid.key]) ?? "Invalid answer")
+      setStore("error", formValidateValue(invalid, store.answers[invalid.key]) ?? "Jawaban tidak valid")
       return
     }
     reply(
@@ -689,39 +689,39 @@ export function FormPrompt(props: { form: FormWithLocation }) {
                 bind: "return",
                 title:
                   store.answers[external.key] === true
-                    ? "Continue"
+                    ? "Lanjutkan"
                     : store.externalReady[external.key]
-                      ? "Confirm completion"
-                      : "Open link",
+                      ? "Konfirmasi penyelesaian"
+                      : "Buka tautan",
                 group: "Form",
                 run: acknowledgeExternal,
               },
-              { bind: "c", title: "Copy link", group: "Form", run: copyExternal },
-              { bind: "escape", title: "Dismiss form", group: "Form", run: cancel },
+              { bind: "c", title: "Salin tautan", group: "Form", run: copyExternal },
+              { bind: "escape", title: "Tutup formulir", group: "Form", run: cancel },
             ]
           : confirm()
             ? [
                 {
                   bind: "return",
-                  title: "Submit form",
+                  title: "Kirim formulir",
                   group: "Form",
                   run: submit,
                 },
                 {
                   bind: "escape",
-                  title: "Dismiss form",
+                  title: "Tutup formulir",
                   group: "Form",
                   run: cancel,
                 },
-                { bind: "up", title: "Scroll review", group: "Form", run: () => review?.scrollBy(-1) },
-                { bind: "k", title: "Scroll review", group: "Form", run: () => review?.scrollBy(-1) },
-                { bind: "down", title: "Scroll review", group: "Form", run: () => review?.scrollBy(1) },
-                { bind: "j", title: "Scroll review", group: "Form", run: () => review?.scrollBy(1) },
+                { bind: "up", title: "Gulir tinjauan", group: "Form", run: () => review?.scrollBy(-1) },
+                { bind: "k", title: "Gulir tinjauan", group: "Form", run: () => review?.scrollBy(-1) },
+                { bind: "down", title: "Gulir tinjauan", group: "Form", run: () => review?.scrollBy(1) },
+                { bind: "j", title: "Gulir tinjauan", group: "Form", run: () => review?.scrollBy(1) },
               ]
             : [
                 ...Array.from({ length: max }, (_, index) => ({
                   bind: String(index + 1),
-                  title: `Select answer ${index + 1}`,
+                  title: `Pilih jawaban ${index + 1}`,
                   group: "Form",
                   run: () => {
                     setStore("selected", index)
@@ -730,19 +730,19 @@ export function FormPrompt(props: { form: FormWithLocation }) {
                 })),
                 {
                   bind: "up",
-                  title: "Previous answer",
+                  title: "Jawaban sebelumnya",
                   group: "Form",
                   run: () => setStore("selected", (store.selected - 1 + total) % total),
                 },
                 {
                   bind: "k",
-                  title: "Previous answer",
+                  title: "Jawaban sebelumnya",
                   group: "Form",
                   run: () => setStore("selected", (store.selected - 1 + total) % total),
                 },
                 {
                   bind: "down",
-                  title: "Next answer",
+                  title: "Jawaban berikutnya",
                   group: "Form",
                   run: () => setStore("selected", (store.selected + 1) % total),
                 },
@@ -786,11 +786,11 @@ export function FormPrompt(props: { form: FormWithLocation }) {
         <Show when={!single() && !tabbed()}>
           <box flexDirection="row" gap={3} paddingLeft={1}>
             <text fg={theme.text.muted}>
-              {confirm() ? "Review" : `Field ${Math.min(store.tab, fields().length - 1) + 1} of ${fields().length}`}
+              {confirm() ? "Tinjau" : `Kolom ${Math.min(store.tab, fields().length - 1) + 1} dari ${fields().length}`}
             </text>
             <Show when={fields().length > 0}>
               <text fg={theme.text.muted}>
-                · {answered()}/{fields().length} completed
+                · {answered()}/{fields().length} terisi
               </text>
             </Show>
           </box>
@@ -843,7 +843,7 @@ export function FormPrompt(props: { form: FormWithLocation }) {
                 }
                 attributes={confirm() ? TextAttributes.BOLD : undefined}
               >
-                Submit
+                Kirim
               </text>
             </box>
           </box>
@@ -871,10 +871,10 @@ export function FormPrompt(props: { form: FormWithLocation }) {
                 fg={store.answers[external().key] === true ? theme.text.feedback.success.base : theme.text.muted}
               >
                 {store.answers[external().key] === true
-                  ? "✓ Acknowledged"
+                  ? "✓ Dikonfirmasi"
                   : store.externalReady[external().key]
-                    ? "Complete the external action, then press enter to confirm."
-                    : "Open or copy the URL, complete the external action, then confirm."}
+                    ? "Selesaikan aksi eksternal, lalu tekan enter untuk konfirmasi."
+                    : "Buka atau salin URL, selesaikan aksi eksternal, lalu konfirmasi."}
               </text>
             </box>
           )}
@@ -1018,7 +1018,7 @@ export function FormPrompt(props: { form: FormWithLocation }) {
                           fallback={
                             <>
                               <text fg={other() ? theme.text.formfield.focused : theme.text.formfield.base}>
-                                {input() || "Type your own answer"}
+                                {input() || "Ketik jawaban sendiri"}
                               </text>
                               <Show when={!multi() && customPicked()}>
                                 <text fg={theme.text.formfield.selected}>✓</text>
@@ -1040,7 +1040,7 @@ export function FormPrompt(props: { form: FormWithLocation }) {
                               })
                             }}
                             initialValue={input()}
-                            placeholder="Type your own answer"
+                            placeholder="Ketik jawaban sendiri"
                             placeholderColor={theme.text.muted}
                             minHeight={1}
                             maxHeight={6}
@@ -1090,13 +1090,13 @@ export function FormPrompt(props: { form: FormWithLocation }) {
                                 : theme.text.feedback.error.base,
                             }}
                           >
-                            {acknowledged() ? "Acknowledged" : "(acknowledgement required)"}
+                            {acknowledged() ? "Dikonfirmasi" : "(perlu konfirmasi)"}
                           </span>
                         </text>
                       </box>
                     )
                   }
-                  const value = () => formDisplayValue(item, store.answers[item.key], "(none)")
+                  const value = () => formDisplayValue(item, store.answers[item.key], "(kosong)")
                   const answered = () => store.answers[item.key] !== undefined
                   const missing = () => !answered() && item.required === true
                   const invalid = () => formValidateValue(item, store.answers[item.key])
@@ -1142,12 +1142,12 @@ export function FormPrompt(props: { form: FormWithLocation }) {
           </Show>
           <Show when={!confirm() && !textual() && !externalField() && !store.editing}>
             <text fg={theme.text.base}>
-              {"↑↓"} <span style={{ fg: theme.text.muted }}>select</span>
+              {"↑↓"} <span style={{ fg: theme.text.muted }}>pilih</span>
             </text>
           </Show>
           <Show when={confirm() && reviewContentHeight() > reviewMaxHeight()}>
             <text fg={theme.text.base}>
-              {"↑↓"} <span style={{ fg: theme.text.muted }}>scroll</span>
+              {"↑↓"} <span style={{ fg: theme.text.muted }}>gulir</span>
             </text>
           </Show>
           <text
@@ -1162,11 +1162,11 @@ export function FormPrompt(props: { form: FormWithLocation }) {
           </text>
           <Show when={externalField()}>
             <text fg={theme.text.base} onMouseUp={copyExternal}>
-              c <span style={{ fg: theme.text.muted }}>copy</span>
+              c <span style={{ fg: theme.text.muted }}>salin</span>
             </text>
           </Show>
           <text fg={theme.text.base} onMouseUp={cancel}>
-            esc <span style={{ fg: theme.text.muted }}>{store.editing && !textual() ? "close" : "dismiss"}</span>
+            esc <span style={{ fg: theme.text.muted }}>{store.editing && !textual() ? "tutup" : "batal"}</span>
           </text>
         </box>
         <Show when={store.error}>

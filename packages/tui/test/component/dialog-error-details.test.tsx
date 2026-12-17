@@ -82,15 +82,15 @@ for (const width of [40, 100]) {
 
     try {
       app.renderer.start()
-      await app.waitForFrame((frame) => frame.includes("Reference: err_a1b2c3d4"))
+      await app.waitForFrame((frame) => frame.includes("Referensi: err_a1b2c3d4"))
       const lines = app.captureCharFrame().split("\n")
       const heading = lines.find((line) => line.includes("Server plugin error"))
       expect(heading).toContain("esc")
       expect(lines.some((line) => line.includes("broken/index.ts"))).toBe(true)
       expect(lines.join("\n")).not.toContain("very-long-temporary-directory")
       const message = lines.find((line) => line.includes("Plugin failed to load"))
-      const reference = lines.find((line) => line.includes("Reference:"))
-      expect(message?.indexOf("Plugin")).toBe(reference?.indexOf("Reference:"))
+      const reference = lines.find((line) => line.includes("Referensi:"))
+      expect(message?.indexOf("Plugin")).toBe(reference?.indexOf("Referensi:"))
       expect(lines.filter((line) => line.trim()).length).toBeLessThanOrEqual(6)
 
       app.mockInput.pressKey("c")

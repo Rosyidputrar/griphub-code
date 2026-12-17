@@ -143,9 +143,9 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
         when={detail()}
         fallback={
           <DialogSelect
-            title="MCP servers"
+            title="Server MCP"
             searchInTitle
-            titlePlaceholder="Search MCP servers"
+            titlePlaceholder="Cari server MCP"
             options={options()}
             preserveSelection
             focusTarget={props.initialServer}
@@ -161,14 +161,14 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
                 },
               },
             ]}
-            footerHints={focusedError() ? [{ title: "view error", label: "enter", group: "primary" }] : []}
+            footerHints={focusedError() ? [{ title: "lihat galat", label: "enter", group: "primary" }] : []}
           />
         }
       >
         {(server) => (
           <DialogErrorDetails
-            title={`MCP server: ${server().name}`}
-            error={statusError(server().status) ?? "Unknown MCP connection error"}
+            title={`Server MCP: ${server().name}`}
+            error={statusError(server().status) ?? "Kesalahan koneksi MCP tidak diketahui"}
             context={`Status: ${server().status.status}\nConfiguration: mcp.servers.${server().name}${
               server().integrationID ? `\nIntegration: ${server().integrationID}` : ""
             }`}

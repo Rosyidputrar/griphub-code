@@ -42,8 +42,8 @@ export function ErrorComponent(props: { error: Error; reset: () => void; mode?: 
         success: "#7fd88f",
       }
 
-  const message = props.error.message || "An unknown error occurred."
-  const stack = props.error.stack || "No stack trace available."
+  const message = props.error.message || "Terjadi galat tak dikenal."
+  const stack = props.error.stack || "Tidak ada stack trace."
   const issueURL = buildIssueURL(message, stack, app.version)
 
   const copyReport = () => {
@@ -56,12 +56,12 @@ export function ErrorComponent(props: { error: Error; reset: () => void; mode?: 
   const actions = [
     {
       key: "c",
-      label: () => ({ idle: "Copy report", copied: "✓ Copied", failed: "Copy failed" })[copyState()],
+      label: () => ({ idle: "Salin laporan", copied: "✓ Tersalin", failed: "Gagal menyalin" })[copyState()],
       copy: true,
       onUse: copyReport,
     },
-    { key: "r", label: () => "Restart", onUse: props.reset },
-    { key: "q", label: () => "Quit", onUse: () => exit() },
+    { key: "r", label: () => "Mulai ulang", onUse: props.reset },
+    { key: "q", label: () => "Keluar", onUse: () => exit() },
   ]
   const [selected, setSelected] = createSignal(0)
   const move = (delta: number) => setSelected((prev) => (prev + delta + actions.length) % actions.length)
@@ -118,10 +118,10 @@ export function ErrorComponent(props: { error: Error; reset: () => void; mode?: 
         {/* Headline */}
         <box flexDirection="column" alignItems="center" flexShrink={0}>
           <text attributes={TextAttributes.BOLD} fg={colors.text}>
-            GripHub crashed
+            GripHub berhenti
           </text>
           <Show when={showSubtext()}>
-            <text fg={colors.muted}>An unexpected error stopped the session.</text>
+            <text fg={colors.muted}>Galat tak terduga menghentikan sesi.</text>
           </Show>
         </box>
 
@@ -131,7 +131,7 @@ export function ErrorComponent(props: { error: Error; reset: () => void; mode?: 
           border
           borderStyle="rounded"
           borderColor={colors.error}
-          title=" Error "
+          title=" Galat "
           titleColor={colors.error}
           paddingLeft={2}
           paddingRight={2}
@@ -206,10 +206,10 @@ export function ErrorComponent(props: { error: Error; reset: () => void; mode?: 
           <box flexDirection="column" alignItems="center" flexShrink={0}>
             <text fg={colors.muted}>
               {copyState() === "copied"
-                ? "Report copied — paste it into a new GitHub issue."
+                ? "Laporan tersalin — tempel ke issue GitHub baru."
                 : copyState() === "failed"
-                  ? "Clipboard write failed. Try again or report the crash manually."
-                  : "Copy the report and open a GitHub issue to help us fix this."}
+                  ? "Gagal menulis ke clipboard. Coba lagi atau laporkan crash secara manual."
+                  : "Salin laporan lalu buka issue GitHub untuk membantu kami memperbaikinya."}
             </text>
             <text fg={colors.muted}>GripHub {app.version}</text>
           </box>

@@ -179,7 +179,7 @@ test.each([false, true])("Ctrl+M moves only an existing session (home=%s)", asyn
 test("choosing a directory recovers the session when its location is unavailable", async () => {
   const fixture = await renderMove({ directory: clone, unavailable: "location", showMissingLocation: true })
   try {
-    await fixture.app.waitForFrame((frame) => frame.includes("Session location unavailable"))
+    await fixture.app.waitForFrame((frame) => frame.includes("Lokasi sesi tidak tersedia"))
     fixture.app.mockInput.pressEnter()
     await fixture.app.waitForFrame((frame) => frame.includes("Worktrees") && frame.includes(linked))
     await fixture.app.waitFor(() => fixture.app.renderer.currentFocusedEditor instanceof InputRenderable)
@@ -199,7 +199,7 @@ test("choosing a directory recovers the session when its location is unavailable
 test("creating a worktree recovers the session without reading its removed location", async () => {
   const fixture = await renderMove({ directory: clone, unavailable: "location", showMissingLocation: true })
   try {
-    await fixture.app.waitForFrame((frame) => frame.includes("Session location unavailable"))
+    await fixture.app.waitForFrame((frame) => frame.includes("Lokasi sesi tidak tersedia"))
     fixture.app.mockInput.pressEnter()
     await fixture.app.waitForFrame((frame) => frame.includes("Worktrees") && frame.includes(linked))
     fixture.app.mockInput.pressKey("a", { ctrl: true })
@@ -221,7 +221,7 @@ test("creating a worktree recovers the session without reading its removed locat
 test("failed recovery does not navigate away from the session", async () => {
   const fixture = await renderMove({ directory: clone, unavailable: "location", showMissingLocation: true, moveFails: true })
   try {
-    await fixture.app.waitForFrame((frame) => frame.includes("Session location unavailable"))
+    await fixture.app.waitForFrame((frame) => frame.includes("Lokasi sesi tidak tersedia"))
     fixture.app.mockInput.pressEnter()
     await fixture.app.waitForFrame((frame) => frame.includes("Worktrees") && frame.includes(linked))
     await fixture.app.waitFor(() => fixture.app.renderer.currentFocusedEditor instanceof InputRenderable)
@@ -232,7 +232,7 @@ test("failed recovery does not navigate away from the session", async () => {
 
     expect(fixture.moves).toEqual([{ directory: linked }])
     expect(fixture.route.data).toEqual({ type: "session", sessionID: "ses_clone" })
-    expect(fixture.toast.currentToast).toMatchObject({ title: "Failed to move session", variant: "error" })
+    expect(fixture.toast.currentToast).toMatchObject({ title: "Gagal memindahkan sesi", variant: "error" })
   } finally {
     fixture.app.renderer.destroy()
   }
@@ -248,7 +248,7 @@ test.each([
 
     expect(fixture.requests).toEqual([])
     expect(fixture.moves).toEqual([])
-    expect(fixture.toast.currentToast).toMatchObject({ title: "Creating workspace failed", variant: "error" })
+    expect(fixture.toast.currentToast).toMatchObject({ title: "Gagal membuat workspace", variant: "error" })
     expect(fixture.move.creating()).toBe(false)
   } finally {
     fixture.app.renderer.destroy()

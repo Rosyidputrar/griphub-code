@@ -88,7 +88,7 @@ export function FindBar(props: {
             ref={input}
             width="100%"
             onInput={props.onInput}
-            placeholder="Find in session..."
+            placeholder="Cari di sesi..."
             placeholderColor={theme.text.muted}
             backgroundColor="transparent"
             focusedBackgroundColor="transparent"
@@ -103,7 +103,7 @@ export function FindBar(props: {
               <Show when={props.query}>
                 <span style={{ fg: theme.text.muted }}>
                   {" · "}
-                  {props.count ? `${props.index + 1} of ${props.count}` : "No matches"}
+                  {props.count ? `${props.index + 1} dari ${props.count}` : "Tidak ada yang cocok"}
                 </span>
               </Show>
             </text>

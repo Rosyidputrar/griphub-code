@@ -64,7 +64,12 @@ test("the light epilogue prints the light banner palette, not the dark one", () 
   expect(dark).not.toContain(ansi(lightFirst))
   expect(light).toContain(ansi(lightFirst))
   expect(light).not.toContain(ansi(darkFirst))
-  // Both modes keep the same glyphs and only swap the colors.
+  // The light palette's own colors are the ones that print, so the dark foreground never leaks through.
+  expect(light).toContain(ansi("#0B1220"))
+  expect(light).not.toContain(ansi("#F5F8FF"))
+  // Both modes keep the same glyphs and text and only swap the colors.
   expect(Bun.stripANSI(light)).toBe(Bun.stripANSI(dark))
+  expect(Bun.stripANSI(light)).toContain("  Sesi      A session")
+  expect(Bun.stripANSI(light)).toContain("  Lanjutkan griphub -s ses_123")
   expect(epilogueBanner("light")).toHaveLength(banner.length)
 })

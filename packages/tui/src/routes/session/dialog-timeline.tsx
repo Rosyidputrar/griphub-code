@@ -36,7 +36,7 @@ export function DialogTimeline(props: { sessionID: string; onMove: (messageID: s
       onMove={(option) => props.onMove(option.value)}
       title="Timeline"
       searchInTitle
-      titlePlaceholder="Search timeline"
+      titlePlaceholder="Cari linimasa"
       options={options()}
     />
   )

@@ -118,8 +118,8 @@ export function PluginsDialog(props: { context: Plugin.Context; plugins: ReturnT
   })
   const toggleTitle = createMemo(() => {
     const entry = focusedTui()
-    if (!entry) return "toggle"
-    return props.plugins.registered().find((plugin) => plugin.id === entry.id)?.active ? "disable" : "enable"
+    if (!entry) return "alihkan"
+    return props.plugins.registered().find((plugin) => plugin.id === entry.id)?.active ? "nonaktifkan" : "aktifkan"
   })
   const toggle = (entry: Entry | undefined) => {
     if (locked() || entry?.runtime !== "tui" || !entry.id) return
@@ -185,14 +185,14 @@ export function PluginsDialog(props: { context: Plugin.Context; plugins: ReturnT
         when={detail()}
         fallback={
           <DialogSelect
-            title="Plugins"
+            title="Plugin"
             options={options()}
             locked={locked()}
             preserveSelection={true}
             bindings={[
               {
                 bind: "ctrl+a",
-                title: "Toggle internal plugins",
+                title: "Alihkan plugin internal",
                 group: "Plugins",
                 run: () => {
                   setShowInternal((value) => !value)
@@ -201,9 +201,9 @@ export function PluginsDialog(props: { context: Plugin.Context; plugins: ReturnT
             ]}
             footerHints={[
               ...(pluginError(focusedEntry()) && !focusedTui()
-                ? [{ title: "view error", label: "enter", group: "primary" as const }]
+                ? [{ title: "lihat galat", label: "enter", group: "primary" as const }]
                 : []),
-              { title: `${showInternal() ? "hide" : "show"} internal`, label: "ctrl+a" },
+              { title: `${showInternal() ? "sembunyikan" : "tampilkan"} internal`, label: "ctrl+a" },
             ]}
             onMove={(option) => setFocused(option.value)}
             onSelect={(option) => {
@@ -218,7 +218,7 @@ export function PluginsDialog(props: { context: Plugin.Context; plugins: ReturnT
             }}
             actions={[
               {
-                title: checking() ? "checking for updates" : "check for updates",
+                title: checking() ? "memeriksa pembaruan" : "periksa pembaruan",
                 command: "dialog.plugins.check",
                 selection: "none",
                 hidden: !entries().some(
@@ -228,7 +228,7 @@ export function PluginsDialog(props: { context: Plugin.Context; plugins: ReturnT
                 onTrigger: check,
               },
               {
-                title: "view error",
+                title: "lihat galat",
                 command: "dialog.plugins.error",
                 hidden: !pluginError(focusedTui()),
                 onTrigger: (option) => {
@@ -244,7 +244,7 @@ export function PluginsDialog(props: { context: Plugin.Context; plugins: ReturnT
                 onTrigger: (option) => toggle(entries().find((entry) => entry.key === option.value)),
               },
               {
-                title: "update",
+                title: "perbarui",
                 command: "dialog.plugins.update",
                 side: "right",
                 hidden: !updatable(focusedEntry()),
@@ -256,7 +256,7 @@ export function PluginsDialog(props: { context: Plugin.Context; plugins: ReturnT
       >
         {(entry) => (
           <DialogErrorDetails
-            title={`${entry().runtime === "tui" ? "TUI" : "Server"} plugin error`}
+            title={`Galat plugin ${entry().runtime === "tui" ? "TUI" : "server"}`}
             source={pluginSource(entry(), props.context)}
             error={pluginError(entry()) ?? "Unknown plugin error"}
             diagnosticRef={pluginErrorRef(entry())}
@@ -335,7 +335,7 @@ function Commands(props: { context: Plugin.Context }) {
     commands: [
       {
         id: "plugins.list",
-        title: "Plugins",
+        title: "Plugin",
         group: "System",
         slash: { name: "plugins" },
         palette: true,

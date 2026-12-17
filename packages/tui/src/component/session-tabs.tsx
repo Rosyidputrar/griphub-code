@@ -380,7 +380,7 @@ function TabContextMenu(props: { state: TabContextMenuState; tabs: SessionTabsCo
   onCleanup(Keymap.use().mode.push("menu"))
   Keymap.createLayer(() => ({
     mode: "menu",
-    commands: [{ bind: "escape,ctrl+c", title: "Close tab menu", group: "Tabs", run: props.onClose }],
+    commands: [{ bind: "escape,ctrl+c", title: "Tutup menu tab", group: "Tabs", run: props.onClose }],
   }))
   const actions = createMemo<Array<{ title: string; run?: () => void }>>(() => {
     const sessionID = props.state.sessionID
@@ -391,29 +391,29 @@ function TabContextMenu(props: { state: TabContextMenuState; tabs: SessionTabsCo
       ...(sessionID
         ? [
             {
-              title: "Rename",
+              title: "Ganti nama",
               run: () =>
                 props.tabs.rename ? props.tabs.rename(sessionID) : DialogSessionRename.show(dialog, sessionID, title),
             },
             {
-              title: "Copy session ID",
+              title: "Salin ID sesi",
               run: () =>
                 void clipboard
                   .write(sessionID)
-                  .then(() => toast.show({ message: "Session ID copied to clipboard", variant: "info" }))
+                  .then(() => toast.show({ message: "ID sesi disalin ke clipboard", variant: "info" }))
                   .catch(toast.error),
             },
-            { title: "Close", run: () => props.tabs.close(sessionID) },
+            { title: "Tutup", run: () => props.tabs.close(sessionID) },
           ]
         : []),
       ...(!sessionID && props.tabs.reopen
         ? [
-            { title: "Recently closed tabs" },
+            { title: "Tab baru saja ditutup" },
             ...closed.map((tab) => ({
-              title: tab.title || "Untitled session",
+              title: tab.title || "Sesi tanpa judul",
               run: () => props.tabs.reopen?.(tab.sessionID),
             })),
-            ...(closed.length === 0 ? [{ title: "No recently closed tabs" }] : []),
+            ...(closed.length === 0 ? [{ title: "Tidak ada tab yang baru ditutup" }] : []),
           ]
         : []),
     ]

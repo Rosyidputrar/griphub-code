@@ -114,6 +114,8 @@ test("offers connecting GripHub when the free picker has no models", async () =>
   const frame = setup.captureCharFrame()
   expect(frame).toContain("Hubungkan GripHub")
   expect(frame).toContain("/connect")
+  expect(frame).toContain("Belum ada model gratis")
+  expect(frame).not.toContain("Aktif (disembunyikan dari daftar)")
   expect(frame).not.toContain("Tidak ada item")
 })
 
@@ -579,6 +581,8 @@ test("keeps the down badge and truncates the rest on a 40 column terminal", asyn
     const price = frame.split("\n").find((line) => line.includes("Rp1.200/M"))
     expect(price).toContain("min Rp3")
     expect(price).toContain("down")
+    // The search placeholder and the provider action share the same narrow frame.
+    expect(frame).toContain("Cari model")
     // Priority order: down keeps its row, the discount and capabilities truncate instead of overflowing.
     expect(price).not.toContain("vision")
     for (const line of frame.split("\n")) expect(Locale.takeWidth(line, 40)).toBe(line)

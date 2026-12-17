@@ -28,11 +28,11 @@ export function Reconnecting(props: { managed?: boolean }) {
         paddingRight={2}
         gap={1}
       >
-        <Spinner color={theme.text.base}>{props.managed ? "Restarting service…" : "Connection lost…"}</Spinner>
+        <Spinner color={theme.text.base}>{props.managed ? "Memulai ulang layanan…" : "Koneksi terputus…"}</Spinner>
         <text fg={theme.text.muted}>
           {props.managed
-            ? "Your session will resume automatically."
-            : "Reconnecting to the server automatically."}
+            ? "Sesi Anda akan lanjut otomatis."
+            : "Menyambung ulang ke server secara otomatis."}
         </text>
       </box>
     </box>

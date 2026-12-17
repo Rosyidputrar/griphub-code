@@ -158,7 +158,7 @@ export function ModelDetail(props: {
     return [
       props.model.capabilities.input.map(modality).join(", "),
       ...(context === undefined ? [] : [tokens(context)]),
-      ...(props.model.variants.length > 0 ? ["Reasoning"] : []),
+      ...(props.model.variants.length > 0 ? ["Penalaran"] : []),
     ].filter(Boolean)
   }
   // The detail row sits inside the list inset on both sides; a narrow terminal leaves little room for the facts.

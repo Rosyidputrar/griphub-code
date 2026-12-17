@@ -21,20 +21,20 @@ export function DialogMessage(props: { messageID: string; sessionID: string }) {
 
   return (
     <DialogSelect
-      title="Message Actions"
+      title="Aksi pesan"
       searchInTitle
-      titlePlaceholder="Search actions"
+      titlePlaceholder="Cari aksi"
       options={[
         {
-          title: "Jump to",
+          title: "Lompat ke",
           value: "message.jump",
-          description: "view message in session",
+          description: "lihat pesan di sesi",
           onSelect: (dialog) => dialog.clear(),
         },
         {
-          title: "Revert",
+          title: "Kembalikan",
           value: "session.revert",
-          description: "undo messages and file changes",
+          description: "batalkan pesan dan perubahan file",
           onSelect: (dialog) => {
             const value = message()
             const { sessionID, messageID } = props
@@ -48,9 +48,9 @@ export function DialogMessage(props: { messageID: string; sessionID: string }) {
           },
         },
         {
-          title: "Copy",
+          title: "Salin",
           value: "message.copy",
-          description: "message text to clipboard",
+          description: "teks pesan ke clipboard",
           onSelect: async (dialog) => {
             const value = message()
             if (!value) return
@@ -76,7 +76,7 @@ export function DialogMessage(props: { messageID: string; sessionID: string }) {
         {
           title: "Fork",
           value: "session.fork",
-          description: "create a new session",
+          description: "buat sesi baru",
           onSelect: (dialog) => {
             const value = message()
             if (!value || value.type !== "user") return

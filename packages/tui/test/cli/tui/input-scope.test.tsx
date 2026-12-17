@@ -213,7 +213,7 @@ test("inactive custom forms cannot intercept a peer using the same form mode", a
     expect(panes.submissions).toHaveLength(1)
     expect(panes.peer.plainText).toContain("typed")
     expect(panes.peer.plainText).toContain("pasted")
-    expect(panes.app.captureCharFrame()).toContain("Type your own answer")
+    expect(panes.app.captureCharFrame()).toContain("Ketik jawaban sendiri")
     expect(panes.replies).toEqual([])
     pop()
 

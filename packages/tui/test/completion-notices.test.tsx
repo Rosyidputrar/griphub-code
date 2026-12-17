@@ -21,19 +21,19 @@ test.each([40])("shell completion notices do not navigate at width %s", async (w
     time: { created: 0, updated: 0 },
   }
   const notices = [
-    { source: "shell", state: "completed", shellID: "shell-1", label: "Shell finished", description: "Done" },
+    { source: "shell", state: "completed", shellID: "shell-1", label: "Shell selesai", description: "Done" },
     {
       source: "shell",
       state: "error",
       jobID: "shell-1",
-      label: "Shell failed",
+      label: "Shell gagal",
       description: "Long command ".repeat(30),
     },
     {
       source: "shell",
       state: "cancelled",
       shellID: "shell-1",
-      label: "Shell cancelled",
+      label: "Shell dibatalkan",
       description: "Cancelled command",
     },
   ]
@@ -102,7 +102,7 @@ test.each([40])("shell completion notices do not navigate at width %s", async (w
   )
   try {
     await Promise.race([ready.promise, task])
-    await setup.waitForFrame((frame) => frame.includes("Shell cancelled"))
+    await setup.waitForFrame((frame) => frame.includes("Shell dibatalkan"))
     await setup.waitForVisualIdle()
     const find = (root: Renderable): ScrollBoxRenderable | undefined =>
       root instanceof ScrollBoxRenderable && root.getRenderable("history-19")
@@ -186,11 +186,11 @@ test.each([40])("subagent completion notices navigate to the child session at wi
   )
   try {
     await Promise.race([ready.promise, task])
-    await setup.waitForFrame((frame) => frame.includes("General finished"))
+    await setup.waitForFrame((frame) => frame.includes("General selesai"))
     await setup.waitForVisualIdle()
     const lines = setup.captureCharFrame().split("\n")
-    const y = lines.findIndex((line) => line.includes("General finished"))
-    const x = lines[y].indexOf("General finished")
+    const y = lines.findIndex((line) => line.includes("General selesai"))
+    const x = lines[y].indexOf("General selesai")
     await setup.mockMouse.click(x + 1, y)
     await setup.waitForFrame((frame) => frame.includes("Investigate authentication"))
   } finally {

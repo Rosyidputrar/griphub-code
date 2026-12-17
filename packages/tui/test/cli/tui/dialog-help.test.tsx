@@ -6,6 +6,7 @@ import { ConfigProvider } from "../../../src/config"
 import { Keymap } from "../../../src/context/keymap"
 import { ThemeProvider } from "../../../src/context/theme"
 import { DialogHelp } from "../../../src/ui/dialog-help"
+import { stringWidth } from "../../../src/util/string-width"
 import { DialogProvider, useDialog } from "../../../src/ui/dialog"
 import { ToastProvider } from "../../../src/ui/toast"
 import { TestTuiContexts } from "../../fixture/tui-environment"
@@ -54,8 +55,11 @@ test("help sums up starting, cost, balance and shortcuts in Indonesian", async (
     expect(output).toContain("/usage")
     expect(output).toContain("griphubrouter.web.id/portal")
     expect(output).toContain("Pintasan")
-    expect(output).toContain("riwayat")
+    expect(output).toContain("request terakhir")
+    // `/usage` shows the balance and a few requests, not a per-model price list.
     expect(output).not.toContain("harga per model")
+    expect(output).not.toContain("harga")
     expect(output).not.toContain("Press")
+    for (const line of output.split("\n")) expect(stringWidth(line)).toBeLessThanOrEqual(width)
   }
 })
