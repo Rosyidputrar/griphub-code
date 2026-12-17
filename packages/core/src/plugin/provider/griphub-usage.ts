@@ -244,6 +244,19 @@ export const fetchGate = () => {
 /** Minimum interval between best-effort snapshot writes triggered by per-step balance decrements. */
 export const PUBLISH_INTERVAL_MS = 20_000
 
+/** A portal Retry-After can ask for minutes; never let one response stall the poller longer than this. */
+export const POLL_RETRY_CAP_MS = 5 * 60_000
+
+/**
+ * The next poll waits at least the normal interval and at least the portal's Retry-After. Only a network category
+ * carries one (429 or 5xx); auth and cloudflare failures keep the normal cadence so a fixed key or edge recovers once.
+ */
+export function pollDelay(baseMs: number, status?: Status, capMs = POLL_RETRY_CAP_MS) {
+  const retry = status?.state === "network" ? status.retryAfterMs : undefined
+  if (retry === undefined || !Number.isFinite(retry)) return baseMs
+  return Math.min(capMs, Math.max(baseMs, retry))
+}
+
 /** Whether the local snapshot may be rewritten yet; `0` means nothing has been published in this process. */
 export const publishDue = (lastAt: number, now: number) =>
   lastAt === 0 || now - lastAt >= PUBLISH_INTERVAL_MS
@@ -296,6 +309,20 @@ export type BillingSession = {
   readonly last?: BillingRequest
 }
 
+/**
+ * An unfinished step carried into the snapshot so a restart can still reconcile a late invoice. Only the fields a
+ * match needs are kept, and no token guess: a restored step cannot claim a row more specifically than the portal says.
+ */
+export type BillingPending = {
+  readonly stepID: string
+  readonly sessionID: string
+  readonly model: string
+  readonly startedAt: string
+  readonly keyHash?: string
+  readonly computedCredits?: number
+  readonly endedAt?: string
+}
+
 export type Billing = {
   /** When billing last changed (a request, session or pending), not when the snapshot was written. */
   readonly updatedAt: string
@@ -303,6 +330,8 @@ export type Billing = {
   readonly polledAt?: string
   readonly requests: readonly BillingRequest[]
   readonly sessions: Readonly<Record<string, BillingSession>>
+  /** Unfinished steps that may still be claimed after a restart; absent in files written before this field existed. */
+  readonly pending?: readonly BillingPending[]
 }
 
 /** The token counters the portal reports for a request; the step's cache is read + write. */
@@ -426,11 +455,23 @@ const StoredBillingSession = Schema.Struct({
   updatedAt: Schema.String,
   last: Schema.optional(StoredBillingRequest),
 })
+const StoredBillingPending = Schema.Struct({
+  stepID: Schema.String,
+  sessionID: Schema.String,
+  model: Schema.String,
+  startedAt: Schema.String,
+  keyHash: Schema.optional(Schema.NullOr(Schema.String)),
+  computedCredits: Schema.optional(Schema.NullOr(Schema.Number)),
+  endedAt: Schema.optional(Schema.NullOr(Schema.String)),
+})
+const decodeStoredPending = Schema.decodeUnknownOption(StoredBillingPending)
 const StoredBilling = Schema.Struct({
   updatedAt: Schema.String,
   polledAt: Schema.optional(Schema.NullOr(Schema.String)),
   requests: Schema.Array(StoredBillingRequest),
   sessions: Schema.Record(Schema.String, StoredBillingSession),
+  // Decoded one by one so a malformed pending never hides the rest of the history.
+  pending: Schema.optional(Schema.Array(Schema.Unknown)),
 })
 const decodeStoredBilling = Schema.decodeUnknownOption(StoredBilling)
 
@@ -463,7 +504,7 @@ export const snapshot = (input: {
     floorCredits: model.floorCredits ?? null,
   })),
   // Keep the key absent in the object when there is no billing state, so an older snapshot shape stays unchanged.
-  ...(input.billing ? { billing: billingFields(input.billing) } : {}),
+  ...(input.billing ? { billing: billingFields(input.billing, input.now) } : {}),
   ...(input.status ? { status: input.status } : {}),
   ...(input.billingStatus ? { billingStatus: input.billingStatus } : {}),
   // Reservation fields are optional so a file written before they existed stays valid and byte-compatible.
@@ -495,8 +536,12 @@ function requestFields(request: BillingRequest): BillingRequest {
   }
 }
 
-/** Projects billing onto the fields the TUI reads, including each session's last matched request. */
-function billingFields(billing: Billing): Billing {
+/** Projects billing onto the fields the TUI reads, including each session's last matched request and pending work. */
+function billingFields(billing: Billing, now: number): Billing {
+  // The snapshot keeps only the newest unfinished steps inside the step TTL, whatever the caller passes in.
+  const pending = billing.pending
+    ?.filter((item) => now - time(item.startedAt) <= STEP_MAX_AGE_MS)
+    .slice(0, SNAPSHOT_PENDING_LIMIT)
   return {
     updatedAt: billing.updatedAt,
     ...(billing.polledAt ? { polledAt: billing.polledAt } : {}),
@@ -512,12 +557,19 @@ function billingFields(billing: Billing): Billing {
         },
       ]),
     ),
+    ...(pending && pending.length > 0 ? { pending } : {}),
   }
 }
 
 /** How many requests and sessions the snapshot carries; the oldest entries are dropped. */
 export const REQUEST_LIMIT = 20
 export const SESSION_LIMIT = 20
+
+/** The snapshot keeps at most this many unfinished steps, enough for a restart to reconcile the latest work. */
+export const SNAPSHOT_PENDING_LIMIT = 20
+
+/** The in-memory view keeps more sessions than the snapshot, but still bounded so an unattended process cannot grow. */
+export const MEMORY_SESSION_LIMIT = 200
 
 /** The portal may timestamp a request slightly before the step's dispatch time; allow for clock and latency skew. */
 export const MATCH_TOLERANCE_MS = 2_000
@@ -672,6 +724,23 @@ export function pruneSessions(
   )
 }
 
+/** Projects unfinished steps onto the snapshot fields: newest first, bounded, and never older than the step TTL. */
+export function billingPending(pending: readonly Pending[], now: number): readonly BillingPending[] {
+  return pending
+    .filter((item) => now - item.started <= STEP_MAX_AGE_MS)
+    .sort((a, b) => b.started - a.started)
+    .slice(0, SNAPSHOT_PENDING_LIMIT)
+    .map((item) => ({
+      stepID: item.stepID,
+      sessionID: item.sessionID,
+      model: item.model,
+      startedAt: iso(item.started),
+      ...(item.keyHash === undefined ? {} : { keyHash: item.keyHash }),
+      ...(item.computedCredits === undefined ? {} : { computedCredits: item.computedCredits }),
+      ...(item.endedAt === undefined ? {} : { endedAt: iso(item.endedAt) }),
+    }))
+}
+
 /** Adds the pending a started step needs; the request may claim it even before the step ends. */
 export function startStep(
   state: BillingState,
@@ -749,25 +818,31 @@ function tokenDistance(step: Pending, request: BillingRequest) {
   )
 }
 
+/** The step a request may claim, or a refusal because two steps are equally plausible. */
+export type PendingMatch =
+  | { readonly kind: "match"; readonly step: Pending }
+  | { readonly kind: "ambiguous" }
+
 /**
- * Picks the pending a request may claim: same model, timestamp inside a two-way window around dispatch, and closest
- * token counts when both sides know them. The earliest dispatch is the final tiebreak.
+ * Picks the pending a request may claim: same model, timestamp inside a two-way window around dispatch, and the
+ * smallest token distance when both sides know the counters. Equal distances are not broken by dispatch order: two
+ * sessions of the same model can dispatch inside the same window, and picking the first would bill the wrong session.
+ * Unknown token counts (`Infinity`) follow the same rule, so one clearly-known step wins but two unknown ones wait.
  */
-export function matchPending(pending: readonly Pending[], request: BillingRequest): Pending | undefined {
+export function matchPending(pending: readonly Pending[], request: BillingRequest): PendingMatch | undefined {
   const at = time(request.timestamp)
-  return pending
+  const ranked = pending
     .filter(
       (item) =>
         item.model === request.model &&
         at >= item.started - MATCH_TOLERANCE_MS &&
         at <= item.started + MATCH_WINDOW_MS,
     )
-    .sort((a, b) => {
-      const left = tokenDistance(a, request)
-      const right = tokenDistance(b, request)
-      if (left === right) return a.started - b.started
-      return left < right ? -1 : 1
-    })[0]
+    .map((step) => ({ step, distance: tokenDistance(step, request) }))
+  if (ranked.length === 0) return undefined
+  const best = Math.min(...ranked.map((item) => item.distance))
+  const winners = ranked.filter((item) => item.distance === best)
+  return winners.length > 1 ? { kind: "ambiguous" } : { kind: "match", step: winners[0]!.step }
 }
 
 /**
@@ -810,16 +885,6 @@ export function ingest(state: BillingState, incoming: readonly BillingRequest[],
     changed = true
   }
 
-  // An ended estimate gets a grace window for its row; a step that never ends is only abandoned much later.
-  pending = pending.filter((item) => {
-    if (item.computedCredits !== undefined && item.endedAt !== undefined && now - item.endedAt > PENDING_GRACE_MS) {
-      missed[item.sessionID] = (missed[item.sessionID] ?? 0) + 1
-      changed = true
-      return false
-    }
-    return item.computedCredits !== undefined || now - item.started <= STEP_MAX_AGE_MS
-  })
-
   // Retain unattributed rows first so a request seen before its step ended is not lost.
   for (const request of rows) {
     if (byRequest.has(request.id)) {
@@ -846,8 +911,12 @@ export function ingest(state: BillingState, incoming: readonly BillingRequest[],
       candidates.delete(request.id)
       continue
     }
-    const step = matchPending(pending, request)
-    if (!step) continue
+    // A request that is equally close to two steps stays a candidate instead of being billed to the wrong session;
+    // its step may end or expire before the candidate retention does.
+    const match = matchPending(pending, request)
+    if (!match) continue
+    if (match.kind === "ambiguous") continue
+    const step = match.step
     pending.splice(pending.indexOf(step), 1)
     candidates.delete(request.id)
     // A request may claim a started step before it ends, so the session entry does not exist yet.
@@ -869,6 +938,17 @@ export function ingest(state: BillingState, incoming: readonly BillingRequest[],
     byRequest.set(request.id, attribution)
     changed = true
   }
+
+  // Expire after matching: a restored estimate may be older than the in-process grace yet its invoice can arrive in the
+  // first poll after the restart. An unmatched one becomes a permanent miss; a step that never ends is abandoned later.
+  pending = pending.filter((item) => {
+    if (item.computedCredits !== undefined && item.endedAt !== undefined && now - item.endedAt > PENDING_GRACE_MS) {
+      missed[item.sessionID] = (missed[item.sessionID] ?? 0) + 1
+      changed = true
+      return false
+    }
+    return item.computedCredits !== undefined || now - item.started <= STEP_MAX_AGE_MS
+  })
 
   // Stale attributions are dropped; a non-final one becomes a permanent miss so an old queued row cannot turn exact.
   const keptAttributions: Attribution[] = []
@@ -896,26 +976,69 @@ export function ingest(state: BillingState, incoming: readonly BillingRequest[],
     }
   }
 
+  // Bound the in-memory view on every ingest, not just when the snapshot is written: a long-lived process would
+  // otherwise retain every session it ever saw, plus their misses, attributions and pending estimates.
+  const keptSessions = pruneSessions(sessions, MEMORY_SESSION_LIMIT)
+  const live = new Set(Object.keys(keptSessions))
   return {
     requests,
-    sessions,
-    pending,
+    sessions: keptSessions,
+    // A pending whose session row was trimmed has already ended and lost its estimate; a started step still has no row.
+    pending: pending.filter((item) => item.computedCredits === undefined || live.has(item.sessionID)),
     candidates: [...candidates.values()],
-    attributions: keptAttributions,
-    missed,
+    attributions: keptAttributions.filter((item) => live.has(item.sessionID)),
+    missed: Object.fromEntries(Object.entries(missed).filter(([sessionID]) => live.has(sessionID))),
     changedAt: changed ? nextChange(state, now) : state.changedAt,
   }
 }
 
-/** Turns a restored snapshot back into engine state; pending work is intentionally not restored. */
-export function hydrate(billing: Billing): BillingState {
+/**
+ * Turns a restored snapshot back into engine state. Unfinished steps are restored when they belong to the active key
+ * and are still inside the step TTL; a session with a restored pending is left inexact by that pending rather than by
+ * a permanent miss, so a matching invoice can still make it exact.
+ */
+export function hydrate(
+  billing: Billing,
+  input: { readonly keyHash?: string; readonly now?: number } = {},
+): BillingState {
+  const now = input.now ?? Date.now()
+  const pending = (billing.pending ?? [])
+    .flatMap((item): Pending[] => {
+      const started = time(item.startedAt)
+      if (started === 0 || now - started > STEP_MAX_AGE_MS) return []
+      // A pending belongs to the key that started it; another account's key must never claim this step's invoice.
+      if (item.keyHash !== undefined && input.keyHash !== undefined && item.keyHash !== input.keyHash) return []
+      return [
+        {
+          stepID: item.stepID,
+          sessionID: item.sessionID,
+          model: item.model,
+          started,
+          ...(item.keyHash === undefined ? {} : { keyHash: item.keyHash }),
+          ...(item.computedCredits === undefined ? {} : { computedCredits: item.computedCredits }),
+          ...(item.endedAt === undefined ? {} : { endedAt: time(item.endedAt) }),
+        },
+      ]
+    })
+    .slice(0, SNAPSHOT_PENDING_LIMIT)
+  const pendingSessions = new Set(pending.map((item) => item.sessionID))
+  const sessions = pruneSessions(
+    Object.fromEntries(
+      Object.entries(billing.sessions).map(([sessionID, session]) => [
+        sessionID,
+        pendingSessions.has(sessionID) ? { ...session, exact: false } : session,
+      ]),
+    ),
+    MEMORY_SESSION_LIMIT,
+  )
+  const live = new Set(Object.keys(sessions))
   return {
     requests: billing.requests,
-    sessions: billing.sessions,
-    pending: [],
+    sessions,
+    pending: pending.filter((item) => item.computedCredits === undefined || live.has(item.sessionID)),
     candidates: [],
     // Keep each session's last request attributable so a row that finalizes after a restart can still update the delta.
-    attributions: Object.entries(billing.sessions).flatMap(([sessionID, session]) =>
+    attributions: Object.entries(sessions).flatMap(([sessionID, session]) =>
       session.last
         ? [
             {
@@ -928,10 +1051,10 @@ export function hydrate(billing: Billing): BillingState {
           ]
         : [],
     ),
-    // A session that was inexact before the restart has no pending row left, so keep it inexact.
+    // An inexact session with no restored pending has no way to reconcile its old estimate, so keep it inexact.
     missed: Object.fromEntries(
-      Object.entries(billing.sessions)
-        .filter(([, session]) => !session.exact)
+      Object.entries(sessions)
+        .filter(([sessionID, session]) => !session.exact && !pendingSessions.has(sessionID))
         .map(([sessionID]) => [sessionID, 1]),
     ),
     changedAt: time(billing.updatedAt),
@@ -1025,6 +1148,23 @@ function restoreBilling(input: unknown): Billing | undefined {
   if (input === undefined) return undefined
   const parsed = Option.getOrUndefined(decodeStoredBilling(input))
   if (!parsed) return undefined
+  const pending = (parsed.pending ?? []).flatMap((raw): BillingPending[] => {
+    const item = Option.getOrUndefined(decodeStoredPending(raw))
+    if (!item) return []
+    return [
+      {
+        stepID: item.stepID,
+        sessionID: item.sessionID,
+        model: item.model,
+        startedAt: item.startedAt,
+        ...(item.keyHash === undefined || item.keyHash === null ? {} : { keyHash: item.keyHash }),
+        ...(item.computedCredits === undefined || item.computedCredits === null
+          ? {}
+          : { computedCredits: item.computedCredits }),
+        ...(item.endedAt === undefined || item.endedAt === null ? {} : { endedAt: item.endedAt }),
+      },
+    ]
+  })
   return {
     updatedAt: parsed.updatedAt,
     ...(parsed.polledAt ? { polledAt: parsed.polledAt } : {}),
@@ -1043,5 +1183,6 @@ function restoreBilling(input: unknown): Billing | undefined {
       ),
       SESSION_LIMIT,
     ),
+    ...(pending.length > 0 ? { pending: pending.slice(0, SNAPSHOT_PENDING_LIMIT) } : {}),
   }
 }

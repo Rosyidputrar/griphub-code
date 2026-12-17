@@ -30,7 +30,7 @@ const cloud = "https://griphubrouter.web.id"
 const keyEnv = "GRIPHUB_API_KEY"
 // Billing is live: the request history arrives every five seconds, the balance every thirty. The file is only rewritten
 // for a real change (or a slow heartbeat), never on every idle poll.
-const billingInterval = "5 seconds"
+const billingInterval = Duration.seconds(5)
 const balanceInterval = "30 seconds"
 
 const Count = Schema.optional(Schema.NullOr(Schema.Number))
@@ -247,6 +247,8 @@ export const GriphubPlugin = define({
       ...(billingPolledAt > 0 ? { polledAt: new Date(billingPolledAt).toISOString() } : {}),
       requests: billing.requests,
       sessions: GriphubUsage.pruneSessions(billing.sessions),
+      // Unfinished steps let the next run reconcile an invoice that arrives after a restart.
+      ...(billing.pending.length > 0 ? { pending: GriphubUsage.billingPending(billing.pending, now) } : {}),
     })
     // The local snapshot is a best-effort mirror for clients that cannot reach the plugin protocol: a write failure
     // never fails a refresh, and unknown account fields stay null. It is bound to the current key by its fingerprint.
@@ -293,6 +295,14 @@ export const GriphubPlugin = define({
         publishedAt = yield* Clock.currentTimeMillis
         yield* publish().pipe(Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid)
       })
+    // Reserving or releasing a floor moves `reserved`/`available`; publish it on its own short throttle so the file
+    // does not keep a stale promise until the next balance interval, without resetting the per-step billing throttle.
+    let reservationPublishedAt = 0
+    const publishReservation = Effect.fnUntraced(function* (now: number) {
+      if (!GriphubUsage.publishDue(reservationPublishedAt, now)) return
+      reservationPublishedAt = now
+      yield* publish().pipe(Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid)
+    })
     const readUsage = Effect.fnUntraced(function* () {
       const now = yield* Clock.currentTimeMillis
       const { apiKey } = yield* active()
@@ -470,7 +480,9 @@ export const GriphubPlugin = define({
               yield* publish()
           }
         }
-        yield* Effect.sleep(billingInterval)
+        yield* Effect.sleep(
+          Duration.millis(GriphubUsage.pollDelay(Duration.toMillis(billingInterval), billingStatus)),
+        )
       }
     })
     const pollBalance = Effect.fnUntraced(function* () {
@@ -535,13 +547,18 @@ export const GriphubPlugin = define({
           const required = floorFor(discovered.value?.models ?? [], event.model.id)
           const started = yield* Clock.currentTimeMillis
           const added = reservations.ensure(event.sessionID, required, started)
+          // A new promise changes `reserved`; mirror it now (throttled) instead of waiting for the balance interval.
+          if (added) yield* publishReservation(started)
           // Gate on what this request actually costs to start: the floor of the requested model. Another session's
           // in-flight request has already promised its own floor, so only this session's reservation is excluded.
           const reserved = reservations.total(event.sessionID)
           const reading = yield* readUsage()
           if (!GriphubUsage.blocks(reading, required, reserved)) return
           // Release only the promise this gate just made; a step that attached in the meantime owns it.
-          if (added) reservations.release(event.sessionID)
+          if (added) {
+            reservations.release(event.sessionID)
+            yield* publishReservation(yield* Clock.currentTimeMillis)
+          }
           // A 402 is what opencode maps to a quota error, so a step fails as an exhausted balance rather than auth.
           event.response = new Response(
             JSON.stringify({ error: { message: "Saldo kredit GripHub tidak mencukupi untuk melanjutkan." } }),
@@ -612,7 +629,8 @@ export const GriphubPlugin = define({
             }
             const step = steps.get(event.data.assistantMessageID)
             steps.delete(event.data.assistantMessageID)
-            if (step) reservations.end(step.sessionID, event.data.assistantMessageID)
+            if (step && reservations.end(step.sessionID, event.data.assistantMessageID))
+              yield* publishReservation(yield* Clock.currentTimeMillis)
             if (!step || step.model.providerID !== providerID) return
             // A failed step is still billed when the provider reported the tokens it consumed.
             const tokens = event.data.tokens
@@ -677,7 +695,7 @@ export const GriphubPlugin = define({
         usage.liveAt = 0
         // Restore the previous run's history instead of losing every session total on restart.
         if (restored.billing) {
-          billing = GriphubUsage.hydrate(restored.billing)
+          billing = GriphubUsage.hydrate(restored.billing, { keyHash, now: yield* Clock.currentTimeMillis })
           billingKey = keyHash
           billingPolledAt = restored.billing.polledAt ? Date.parse(restored.billing.polledAt) : 0
           billingPublishedAt = Date.parse(restored.billing.updatedAt) || 0

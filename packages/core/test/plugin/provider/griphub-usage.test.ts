@@ -470,6 +470,26 @@ describe("griphub usage snapshot", () => {
     }),
   )
 
+  it.effect("waits for the portal Retry-After on a 429 or 5xx but keeps the normal cadence otherwise", () =>
+    Effect.sync(() => {
+      const base = 5_000
+      const at = new Date().toISOString()
+      expect(GriphubUsage.pollDelay(base)).toBe(base)
+      expect(GriphubUsage.pollDelay(base, GriphubUsage.statusOk(Date.now()))).toBe(base)
+      expect(GriphubUsage.pollDelay(base, { state: "network", at, retryAfterMs: 12_000 })).toBe(12_000)
+      // A short or absent Retry-After never polls faster than the base interval.
+      expect(GriphubUsage.pollDelay(base, { state: "network", at, retryAfterMs: 1_000 })).toBe(base)
+      expect(GriphubUsage.pollDelay(base, { state: "network", at })).toBe(base)
+      // A long portal backoff is capped so the poller still retries within a reasonable time.
+      expect(GriphubUsage.pollDelay(base, { state: "network", at, retryAfterMs: 60 * 60_000 })).toBe(
+        GriphubUsage.POLL_RETRY_CAP_MS,
+      )
+      // Auth and cloudflare failures use the normal cadence; only network categories carry a Retry-After.
+      expect(GriphubUsage.pollDelay(base, { state: "auth", at, retryAfterMs: 30_000 })).toBe(base)
+      expect(GriphubUsage.pollDelay(base, { state: "cloudflare", at, retryAfterMs: 30_000 })).toBe(base)
+    }),
+  )
+
   it.effect("classifies portal errors without reading a body and keeps the last success time", () =>
     Effect.sync(() => {
       const now = Date.parse("2026-12-14T03:00:00.000Z")

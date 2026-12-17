@@ -369,6 +369,57 @@ describe("griphub billing engine", () => {
     }),
   )
 
+  it.effect("refuses to attribute two requests when two pending of the same model are equally plausible", () =>
+    Effect.sync(() => {
+      let state = GriphubUsage.startStep(GriphubUsage.initial, step({ stepID: "step-a", sessionID: "ses_a" }))
+      state = GriphubUsage.startStep(state, step({ stepID: "step-b", sessionID: "ses_b", started: at(1_000) }))
+      // The portal reports identical token counts for both steps, so token distance cannot choose between them.
+      state = GriphubUsage.endStep(state, {
+        stepID: "step-a",
+        credits: 0.1,
+        tokens: tokens(),
+        now: at(2_000),
+      })
+      state = GriphubUsage.endStep(state, {
+        stepID: "step-b",
+        credits: 0.1,
+        tokens: tokens(),
+        now: at(2_000),
+      })
+
+      const first = request({ id: 20, timestamp: iso(at(3_000)) })
+      const second = request({ id: 21, timestamp: iso(at(3_500)) })
+      state = GriphubUsage.ingest(state, [first, second], at(4_000))
+      // Neither swap is acceptable: both requests stay candidates and both steps stay pending and inexact.
+      expect(state.attributions).toEqual([])
+      expect(state.pending.map((item) => item.stepID).sort()).toEqual(["step-a", "step-b"])
+      expect(state.candidates.map((item) => item.request.id).sort()).toEqual([20, 21])
+      expect(state.sessions.ses_a).toMatchObject({ credits: 0.1, exact: false })
+      expect(state.sessions.ses_b).toMatchObject({ credits: 0.1, exact: false })
+      expect(state.sessions.ses_a!.last).toBeUndefined()
+
+      // Unknown token counts on both sides are just as ambiguous.
+      let unknown = GriphubUsage.startStep(GriphubUsage.initial, step({ stepID: "step-c", sessionID: "ses_c" }))
+      unknown = GriphubUsage.startStep(unknown, step({ stepID: "step-d", sessionID: "ses_d", started: at(1_000) }))
+      unknown = GriphubUsage.ingest(unknown, [request({ id: 22, timestamp: iso(at(3_000)) })], at(4_000))
+      expect(unknown.attributions).toEqual([])
+      expect(unknown.pending).toHaveLength(2)
+      expect(unknown.candidates).toHaveLength(1)
+    }),
+  )
+
+  it.effect("attributes a lone pending with a clear token distance", () =>
+    Effect.sync(() => {
+      let state = GriphubUsage.startStep(GriphubUsage.initial, step())
+      state = GriphubUsage.endStep(state, { stepID: "step-1", credits: 0.1, tokens: tokens(), now: at(1_000) })
+      const first = request({ id: 23, creditsCharged: 0.25, timestamp: iso(at(2_000)) })
+      state = GriphubUsage.ingest(state, [first], at(3_000))
+      expect(state.sessions.ses_1).toMatchObject({ credits: 0.25, exact: true, last: { id: 23 } })
+      expect(state.pending).toEqual([])
+      expect(state.candidates).toEqual([])
+    }),
+  )
+
   it.effect("expires an ended estimate after its grace and retires unattributed candidates", () =>
     Effect.sync(() => {
       let state = GriphubUsage.startStep(GriphubUsage.initial, step())
@@ -471,6 +522,171 @@ describe("griphub billing engine", () => {
       // A restored inexact session has no pending row left to reconcile it, so a poll must not call it exact.
       const polled = GriphubUsage.ingest(state, [], at(3_000))
       expect(polled.sessions.ses_2!.exact).toBe(false)
+    }),
+  )
+
+  it.effect("restores a pending after a restart so its invoice still lands in the session", () =>
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem
+      const root = (yield* tmpdirScoped("griphub-pending-")).path
+      const directory = path.join(root, "griphub")
+      const target = path.join(directory, "usage.json")
+      const invoice = request({ id: 30, creditsCharged: 0.25, timestamp: iso(at(3_000)) })
+
+      let state = GriphubUsage.startStep(GriphubUsage.initial, step())
+      state = GriphubUsage.endStep(state, { stepID: "step-1", credits: 0.1, tokens: tokens(), now: at(1_000) })
+      const snapshot = GriphubUsage.snapshot({
+        now: at(5_000),
+        keyHash,
+        balanceAt,
+        usage,
+        models,
+        billing: {
+          updatedAt: iso(state.changedAt),
+          requests: state.requests,
+          sessions: state.sessions,
+          pending: GriphubUsage.billingPending(state.pending, at(5_000)),
+        },
+      })
+
+      // The snapshot stores the unfinished step with ISO times and the key that owns it, never a token guess.
+      expect(snapshot.billing?.pending).toEqual([
+        {
+          stepID: "step-1",
+          sessionID: "ses_1",
+          model,
+          startedAt: iso(at(0)),
+          keyHash,
+          computedCredits: 0.1,
+          endedAt: iso(at(1_000)),
+        },
+      ])
+      yield* GriphubUsage.write(files, { directory, snapshot })
+      expect((yield* Effect.promise(() => Bun.file(target).json())).billing.pending).toHaveLength(1)
+
+      const restored = yield* GriphubUsage.restore(files, directory, keyHash)
+      expect(restored?.billing?.pending).toHaveLength(1)
+
+      // A restart hydrates the pending and leaves its session inexact through the pending, not through a permanent miss.
+      const hydrated = GriphubUsage.hydrate(restored!.billing!, { keyHash, now: at(10_000) })
+      expect(hydrated.pending).toHaveLength(1)
+      expect(hydrated.missed).toEqual({})
+      expect(hydrated.sessions.ses_1).toMatchObject({ credits: 0.1, exact: false })
+
+      // The invoice that arrives after the restart replaces the restored estimate instead of being ignored.
+      const applied = GriphubUsage.ingest(hydrated, [invoice], at(11_000))
+      expect(applied.sessions.ses_1).toMatchObject({ credits: 0.25, exact: true, last: { id: 30 } })
+      expect(applied.pending).toEqual([])
+      expect(applied.missed).toEqual({})
+
+      // A pending from another key or one older than the step TTL is never restored.
+      expect(
+        GriphubUsage.hydrate(restored!.billing!, { keyHash: "0000000000000000", now: at(10_000) }).pending,
+      ).toEqual([])
+      const expired = GriphubUsage.hydrate(restored!.billing!, {
+        keyHash,
+        now: at(GriphubUsage.STEP_MAX_AGE_MS + 1),
+      })
+      expect(expired.pending).toEqual([])
+      expect(expired.missed.ses_1).toBe(1)
+      expect(expired.sessions.ses_1!.exact).toBe(false)
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  )
+
+  it.effect("keeps only the newest twenty unfinished steps in the snapshot", () =>
+    Effect.sync(() => {
+      const pending = Array.from({ length: 25 }, (_, index) =>
+        step({ stepID: `step-${index}`, sessionID: `ses_${index}`, started: at(index * 1_000) }),
+      )
+      const view = GriphubUsage.billingPending(pending, at(30_000))
+      expect(view).toHaveLength(GriphubUsage.SNAPSHOT_PENDING_LIMIT)
+      expect(view[0]!.stepID).toBe("step-24")
+
+      // Stale steps are dropped even when the caller hands the raw view to the snapshot.
+      const snapshot = GriphubUsage.snapshot({
+        now: at(GriphubUsage.STEP_MAX_AGE_MS + 60_000),
+        keyHash,
+        balanceAt,
+        usage,
+        models,
+        billing: {
+          updatedAt: iso(at(1_000)),
+          requests: [],
+          sessions: {},
+          pending: GriphubUsage.billingPending(pending, at(30_000)),
+        },
+      })
+      expect(snapshot.billing?.pending).toBeUndefined()
+    }),
+  )
+
+  it.effect("applies an invoice that arrives after the in-process grace when a restart restored its pending", () =>
+    Effect.sync(() => {
+      const billing: GriphubUsage.Billing = {
+        updatedAt: iso(at(1_000)),
+        requests: [],
+        sessions: { ses_1: session(0.1, false, iso(at(1_000))) },
+        pending: [
+          {
+            stepID: "step-1",
+            sessionID: "ses_1",
+            model,
+            startedAt: iso(at(0)),
+            keyHash,
+            computedCredits: 0.1,
+            endedAt: iso(at(1_000)),
+          },
+        ],
+      }
+      // Two minutes after the estimate ended: past the 60s in-process grace, still inside the 10m pending TTL.
+      const late = at(GriphubUsage.PENDING_GRACE_MS + 120_000)
+      const hydrated = GriphubUsage.hydrate(billing, { keyHash, now: late })
+      expect(hydrated.pending).toHaveLength(1)
+
+      // The first poll after the restart sees the invoice; it must be applied before the restored pending expires.
+      const invoice = request({ id: 31, creditsCharged: 0.25, timestamp: iso(at(3_000)) })
+      const applied = GriphubUsage.ingest(hydrated, [invoice], late + 1_000)
+      expect(applied.sessions.ses_1).toMatchObject({ credits: 0.25, exact: true, last: { id: 31 } })
+      expect(applied.missed).toEqual({})
+    }),
+  )
+
+  it.effect("prunes the in-memory sessions, misses, attributions and pending on ingest", () =>
+    Effect.sync(() => {
+      const now = at(400_000)
+      const sessions = Object.fromEntries(
+        Array.from({ length: 300 }, (_, index) => [
+          `ses_${index}`,
+          session(index + 0.5, false, iso(at(index * 1_000))),
+        ]),
+      )
+      const missed = Object.fromEntries(Array.from({ length: 300 }, (_, index) => [`ses_${index}`, 1]))
+      const old = request({ id: 40, timestamp: iso(at(1_000)) })
+      const state: GriphubUsage.BillingState = {
+        ...GriphubUsage.initial,
+        sessions,
+        missed,
+        attributions: [{ requestID: 40, stepID: "step-old", sessionID: "ses_0", request: old, at: now - 1_000 }],
+        pending: [
+          {
+            stepID: "step-pending",
+            sessionID: "ses_0",
+            model,
+            started: at(0),
+            computedCredits: 0.1,
+            endedAt: now - 1_000,
+          },
+        ],
+      }
+
+      const pruned = GriphubUsage.ingest(state, [], now)
+      expect(Object.keys(pruned.sessions)).toHaveLength(GriphubUsage.MEMORY_SESSION_LIMIT)
+      expect(Object.hasOwn(pruned.sessions, "ses_299")).toBe(true)
+      expect(Object.hasOwn(pruned.sessions, "ses_0")).toBe(false)
+      expect(Object.keys(pruned.missed).length).toBeLessThanOrEqual(GriphubUsage.MEMORY_SESSION_LIMIT)
+      expect(Object.hasOwn(pruned.missed, "ses_0")).toBe(false)
+      expect(pruned.attributions).toEqual([])
+      expect(pruned.pending).toEqual([])
     }),
   )
 
