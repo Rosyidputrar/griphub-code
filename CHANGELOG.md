@@ -54,6 +54,17 @@ Tema brand menjadi default dan biaya ditampilkan dalam Rupiah.
 - Memakai peran warna brand untuk status dan uang.
 - Memakai perintah `griphub` dan menampilkan biaya dalam Rupiah.
 
+## 0.3.9 — 2026-12-17
+
+Perbaikan sisa review billing/TUI.
+
+- **Atribusi aman**: bila lebih dari satu pending cocok (model/waktu/token), request tidak diatribusikan; sesi tetap estimasi, tidak menebak.
+- **Restart**: pending billing disimpan di snapshot (maks 20, TTL 10 menit, keyHash) dan dipulihkan; invoice setelah restart tetap masuk dan `exact` bisa pulih.
+- **Memori**: sesi dibatasi 200 di memori; `missed`/attribution/pending lama ikut dipangkas.
+- **Retry/Reservasi**: poll billing menghormati `Retry-After` 429/5xx (cap 5 menit); `reserved/available` dipublish ter-throttle saat reservasi berubah.
+- **Bahasa**: sisa copy Inggris di sesi, toast, `/connect`, form, error/crash, MCP, dan model picker diterjemahkan; `Reasoning`→`Penalaran`, `Free`→`Gratis`.
+- **Test**: picker kosong/aktif, angka `/usage`/auth/reserved, notice 402 lintas provider, epilog light/dark, dan layout 40 kolom kini mengunci baris/angka, bukan hanya judul.
+
 ## 0.3.8 — 2026-12-16
 
 Perbaikan dari tiga review independen (core, TUI, rilis).

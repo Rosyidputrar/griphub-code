@@ -1,7 +1,7 @@
 # Installer GripHub untuk Windows x64.
 #
 # Pakai cepat (PowerShell):
-#   irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.8/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.9/install.ps1 | iex
 #
 # Override lewat env:
 #   GRIPHUB_VERSION      versi rilis tanpa awalan "v" (kosong = latest)

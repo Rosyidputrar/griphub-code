@@ -62,7 +62,7 @@ Klien terminal (TUI) untuk **[GripHub Router](https://griphubrouter.web.id)** â€
 ### Linux / macOS
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.8/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.9/install.sh | sh
 ```
 
 Installer memasang ke `~/.local/bin/griphub`. Jika direktori itu belum ada di `PATH`, installer mencetak baris `export PATH=...` untuk ditambahkan sendiri.
@@ -70,7 +70,7 @@ Installer memasang ke `~/.local/bin/griphub`. Jika direktori itu belum ada di `P
 Versi tertentu:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.8/install.sh | sh -s -- --version 0.3.8
+curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.9/install.sh | sh -s -- --version 0.3.9
 ```
 
 Direktori lain:
@@ -81,9 +81,9 @@ GRIPHUB_INSTALL_DIR="$HOME/bin" sh install.sh
 
 ### Pin versi dan verifikasi
 
-Perintah `curl`/`irm` di atas mengambil skrip installer dari tag rilis `v0.3.8`, bukan branch, sehingga isinya dapat direproduksi. Tag itu tidak dipindahkan; untuk versi berikutnya ganti angka tag pada URL.
+Perintah `curl`/`irm` di atas mengambil skrip installer dari tag rilis `v0.3.9`, bukan branch, sehingga isinya dapat direproduksi. Tag itu tidak dipindahkan; untuk versi berikutnya ganti angka tag pada URL.
 
-- Tentukan versi arsip saat memasang: `| sh -s -- --version 0.3.8` atau set `GRIPHUB_VERSION=0.3.8`.
+- Tentukan versi arsip saat memasang: `| sh -s -- --version 0.3.9` atau set `GRIPHUB_VERSION=0.3.9`.
 - Tanpa `--version`/`GRIPHUB_VERSION`, installer tetap mengunduh arsip `latest` meskipun skripnya diambil dari URL tag.
 - Installer memverifikasi `SHA256SUMS` sebelum memasang.
 - `GRIPHUB_BASE_URL` wajib `https://`; HTTP hanya diterima untuk `localhost`, `127.0.0.1`, atau `[::1]` (pengembangan lokal).
@@ -92,7 +92,7 @@ Perintah `curl`/`irm` di atas mengambil skrip installer dari tag rilis `v0.3.8`,
 ### Windows (PowerShell)
 
 ```powershell
-irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.8/install.ps1 | iex
+irm https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.9/install.ps1 | iex
 ```
 
 Memasang ke `%LOCALAPPDATA%\griphub` dan menambahkan direktori itu ke `PATH` user (tanpa admin).
@@ -281,10 +281,10 @@ Jika key pernah dibagikan/dipaste ke tempat tidak aman, **rotate** di dashboard 
 
 ```sh
 # pasang ulang versi terbaru (aman, memverifikasi checksum)
-curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.8/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Rosyidputrar/griphub-code/v0.3.9/install.sh | sh
 
 # versi tertentu
-GRIPHUB_VERSION=0.3.8 sh install.sh
+GRIPHUB_VERSION=0.3.9 sh install.sh
 ```
 
 Auto-update belum tersedia untuk publik. Jangan gunakan feed opencode; itu akan memasang produk yang salah.
@@ -344,7 +344,7 @@ Kontribusi: buat branch topik dari `griphub-v0`, jalankan `bun run check`, lalu 
 Rilis manual (workflow GitHub Actions):
 
 ```sh
-gh workflow run griphub-release.yml -f version=0.3.8 -f dry_run=false
+gh workflow run griphub-release.yml -f version=0.3.9 -f dry_run=false
 ```
 
 Aset: `griphub-<os>-<arch>.tar.gz` (zip untuk Windows), masing-masing berisi `griphub` + `LICENSE`, plus `SHA256SUMS`.
